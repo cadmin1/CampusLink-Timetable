@@ -1,0 +1,152 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+android {
+
+// Supabase 云同步配置。写在 local.properties（不进 Git）。
+// 没配也能编译安装 —— 此时同步入口仅本地可用，联网功能停用。
+fun readLocalProp(key: String): String {
+    val f = rootProject.file("local.properties")
+    if (!f.exists()) return ""
+    val props = Properties()
+    f.inputStream().use { props.load(it) }
+    return props.getProperty(key, "")
+}
+
+val supabaseUrl: String = readLocalProp("SUPABASE_URL")
+val supabaseAnonKey: String = readLocalProp("SUPABASE_ANON_KEY")
+
+// AI 代理的根地址。
+//
+// 不能复用 API_BASE_URL：那个地址末尾带 `/api/v1`，而 AI 代理挂在
+// Release 签名。keystore 与口令都在 local.properties（已 gitignore），
+// 没配时 release 退化成未签名包 —— 只能装调试版，不会悄悄打出一个
+// 签名信息错乱的包来。
+// 变量名故意带 release 前缀：signingConfig 块里 keyAlias/keyPassword
+// 是同名属性，同名局部变量会被解析到接收者上，赋出 null。
+val releaseStoreFile: String = readLocalProp("KEYSTORE_FILE")
+val releaseStorePassword: String = readLocalProp("KEYSTORE_PASSWORD")
+val releaseKeyAlias: String = readLocalProp("KEY_ALIAS")
+val releaseKeyPassword: String = readLocalProp("KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile.isNotBlank() &&
+    releaseStorePassword.isNotBlank() && releaseKeyAlias.isNotBlank()
+    namespace = "cn.campuslink.app"
+    compileSdk = 35
+
+    // 必须显式指定：AGP 默认想拉 build-tools 34.0.0，而 dl.google.com 被阻断，
+    // 本地只有 35.0.1（D:\data\nixianggongju\android-sdk\build-tools\35.0.1）。
+    buildToolsVersion = "35.0.1"
+
+    defaultConfig {
+        applicationId = "cn.campuslink.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 4
+        versionName = "0.1.4"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 后端地址。模拟器访问宿主机用 10.0.2.2
+        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3000/api/v1\"")
+        // 云同步（Supabase）。空字符串 = 未配置，同步功能停用
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3000/api/v1\"")
+            buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+            buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        }
+        release {
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // 生产地址待部署后填入
+            buildConfigField("String", "API_BASE_URL", "\"https://api.example.edu/api/v1\"")
+            buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+            buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.activity.compose)
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    implementation(libs.androidx.navigation.compose)
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
+
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+    implementation(libs.jsoup)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+
+    // 导入解析等纯逻辑用 JVM 单元测试验证，不需要模拟器。
+    // 解析器是"数据看着有值、其实全错"的高危区，必须有测试兜着。
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    // 迁移测试用：在 JVM 上跑真实的 SQLite，验证用户升级后课表还在
+    testImplementation(libs.sqlite.jdbc)
+}

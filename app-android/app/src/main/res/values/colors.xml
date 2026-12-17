@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      窗口底色。**必须是不透明的**，且与 Compose 的 AppColor.page() 同值。
+
+      为什么关键：App 从后台恢复时，系统要先给窗口填一个底色才敢显示。
+      不设置的话窗口是透明的，系统只能等 App 画出第一帧 ——
+      而 Compose 首帧要 measure/layout/draw 整棵树（课表网格 7×13=
+      上百个 Text），实测这一下能到 300ms+，就是"切回来卡一下"。
+
+      有了它，系统立刻填上底色让窗口可见，App 的首帧在用户看不到的
+      情况下慢慢画完，观感上就是"秒回"。
+    -->
+    <color name="window_background">#F7F8FA</color>
+</resources>

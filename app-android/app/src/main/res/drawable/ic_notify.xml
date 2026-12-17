@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <!--
+        通知栏小图标。
+
+        必须是**单色 + 透明背景**：Android 会把小图标当成剪影渲染 ——
+        任何填充区域都会变成一整块白色。原来的 ic_launcher 是一张
+        108dp、四角铺满底色的方形图，挂到状态栏上就是一个白方块，
+        这正是"通知图标很奇怪"的来源。
+
+        图形沿用桌面图标的意象：顶部一条横线（表头）+ 三块课表格子。
+    -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3,5h18v2.4H3z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3,10h6.4v9H3z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,10h9v3.6h-9z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,15.4h9V19h-9z" />
+</vector>

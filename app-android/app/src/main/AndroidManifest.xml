@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 上课前把手机调成振动：改铃声模式需要这个特殊权限，
+         用户在系统设置里手动授予（引导入口在「我的 → 上课提醒」） -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!--
+        全屏意图：上课提醒用它走"闹钟类通知"的路径。
+        AOSP 里只有带 fullScreenIntent 的通知才会被强行提升到 HIGH 重要性，
+        而这正是弹横幅的条件（见 NotificationHelper.fullScreenIntent 的说明）。
+    -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 重启后拉起监控服务，否则关机一次提醒就全没了 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 上课期间的常驻通知（"灵动岛"那种实时状态） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 请求系统把本应用加入"忽略电池优化"白名单。
+         没有它，前台服务在国产 ROM 上会被省电策略清理，提醒随之失效；
+         入口在「我的 → 上课提醒 → 去设置：允许后台运行」。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <application
+        android:name=".CampusLinkApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CampusLink"
+        android:usesCleartextTraffic="true"
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.CampusLink">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 开机后拉起监控服务 -->
+        <receiver
+            android:name=".notify.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 上课提醒与状态监控。
+             用 specialUse：它的职责就是"在后台盯着课表、到点提醒"，
+             不属于任何标准类型。
+             常驻通知同时也是各厂商「流体云 / 灵动岛 / 实况窗」的数据源 ——
+             所以这条通知必须一直挂在那儿，不能中途撤掉。 -->
+        <service
+            android:name=".notify.ClassWatcherService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="在后台监控课程时间并在上课前提醒用户" />
+        </service>
+    </application>
+
+</manifest>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  课程表属个人数据，不参与云备份与设备迁移。
+
+  ## 为什么 file 域也要排除
+
+  Android 12+ 起 `allowBackup="false"` 不再阻止设备到设备的迁移。
+  而本应用有两类数据落在 `files/` 下：
+   - `datastore/campuslink_session.preferences_pb`：登录令牌（access/refresh）
+     与学习通 cookie —— 迁到新设备等于把账号凭证一起送出去；
+   - `logs/last-crash.txt`：崩溃堆栈里可能含课程名、作业标题、请求 URL。
+  这两类都不该离开本机。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="campuslink.db" />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="datastore" />
+        <exclude domain="file" path="logs" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="campuslink.db" />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="datastore" />
+        <exclude domain="file" path="logs" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,55 @@
+# ---------- Android ----------
+app-android/.gradle/
+app-android/.kotlin/
+app-android/build/
+app-android/app/build/
+app-android/local.properties
+app-android/.idea/
+*.apk
+*.aab
+*.hprof
+
+# ---------- Node / 后端 ----------
+server/node_modules/
+server/dist/
+server/.cloudbase/
+server/var/
+server/scf_bootstrap
+server/cloudbaserc.json
+
+# ---------- 题库数据 ----------
+# 完整题库属于外部资料，不进公开仓库；仅用于本地生成云端公共题库
+docs/题库数据/
+docs/images/
+app-android/app/src/test/resources/ai_intro_sample.docx
+
+# ---------- 工具产物 ----------
+# 内部记忆/审计内容，不是项目源码，不进公开仓库
+.workbuddy-ai/memory/
+.workbuddy-ai/
+.workbuddy-ai/reverse/
+.workbuddy-ai/ui-test/
+.workbuddy-ai/ui-audit/
+.workbuddy-ai/last-crash-pulled.txt
+.gradle/
+build/
+
+# ---------- IDE / OS ----------
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
+
+# ---------- 本地配置（含密钥） ----------
+local.properties
+# 任何 local.properties 的备份/变体都含密钥 —— 用通配而不是逐个列文件名，
+# 否则多一个 .bak/.old 就漏一个。
+local.properties.*
+*.properties.bak
+.env
+.env.local
+
+# ---------- 签名文件（含密钥，绝不入库） ----------
+*.jks
+*.keystore

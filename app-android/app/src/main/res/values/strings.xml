@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">校园课表</string>
+
+    <!-- 底部导航：课程表 / 待办 / 刷题 / 我的 -->
+    <string name="tab_timetable">课程表</string>
+    <string name="tab_todos">待办</string>
+    <string name="tab_quiz">刷题</string>
+    <string name="tab_mine">我的</string>
+
+    <!-- 空态引导 -->
+    <string name="guest_add_first_course">先加一门课试试</string>
+</resources>
