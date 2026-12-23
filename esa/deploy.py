@@ -10,6 +10,7 @@
     export OSS_ACCESS_KEY_SECRET=...
     export ANON_KEY=...              # App 内置的匿名 apikey
     export AUTH_SECRET=...           # 与线上一致，否则所有登录态失效
+    export ADMIN_PASSWORD=...        # 可选：管理后台 /admin 的密码，仅注入哈希
     export AI_BASE_URL=https://...   # OpenAI 兼容的 base url，不带 /v1/chat/completions
     export AI_API_KEY=...            # 对话平台给的 key，只存在于这个函数里
     export AI_MODEL=...              # 例如 gpt-4o-mini
@@ -31,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
@@ -179,6 +181,22 @@ def build_config(rotate_auth_secret: bool, reuse_live: bool, c=None) -> dict:
             "需要 AUTH_SECRET，或加 --reuse-live 复用线上配置，或加 --rotate-auth-secret 轮换。\n"
             "注意：轮换会把所有已登录用户踢下线。"
         )
+
+    # 管理后台密码：源码只保留哈希与盐，明文密码不进代码、不进 OSS。
+    admin_password = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if admin_password:
+        if len(admin_password) < 12:
+            fail("ADMIN_PASSWORD 至少需要 12 个字符")
+        import secrets
+
+        cfg["adminPasswordSalt"] = secrets.token_hex(16)
+        cfg["adminPasswordIter"] = 10000
+        cfg["adminPasswordHash"] = hashlib.pbkdf2_hmac(
+            "sha256", admin_password.encode(), bytes.fromhex(cfg["adminPasswordSalt"]), 10000
+        ).hex()
+        print("[deploy] 已注入 ADMIN_PASSWORD 哈希；明文不会写入代码")
+    elif not reuse_live and not cfg.get("adminPasswordHash"):
+        print("[deploy] 提示：未设置 ADMIN_PASSWORD，管理后台登录不可用")
     return cfg
 
 

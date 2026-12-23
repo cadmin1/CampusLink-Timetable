@@ -80,6 +80,7 @@ export ALIYUN_AK_ID=... ALIYUN_AK_SECRET=...      # 发布用的账号（非桶�
 export OSS_BUCKET=... OSS_ACCESS_KEY_ID=... OSS_ACCESS_KEY_SECRET=...
 export ANON_KEY=...                                # 与 App local.properties 的 SUPABASE_ANON_KEY 相同
 export AUTH_SECRET=...                             # 不给就加 --rotate-auth-secret（会踢掉所有已登录用户）
+export ADMIN_PASSWORD=...                          # 可选；至少 12 位，设置后启用 /admin 管理后台（只注入哈希）
 export AI_BASE_URL=https://...  AI_API_KEY=...  AI_MODEL=...   # 可选
 python deploy.py --dry-run                         # 先看校验结果
 python deploy.py
@@ -119,6 +120,31 @@ node scripts/seed-public-bank.mjs \
 
 脚本会注册/登录发布账号、分批写入 539 题、写分享记录并发布到公共目录；
 重复执行幂等。加 `--unpublish` 可从公共目录下架。
+
+### 管理后台（/admin）
+
+部署时设置 `ADMIN_PASSWORD` 后，访问 `https://api.example.edu/admin` 用该密码登录。
+浏览器只保存 4 小时有效的管理令牌；密码本身只以 PBKDF2 哈希 + 随机盐写入线上配置，
+不进源码、不进 OSS，明文也不会出现在网页里。
+
+管理端功能：
+
+- **用户**：按邮箱 / ID 搜索、查看注册时间和状态、禁用 / 启用账号、删除账号。被禁用的账号无法登录、刷新令牌或同步数据，旧令牌也会立即失效；删除账号只删除账号对象，用户数据文件保留，且需要二次确认。
+- **公共题库**：搜索、推荐 / 取消推荐、下架 / 上架；「详情」预览前 100 题，长文本自动截断，图片不加载到管理页。下架只把题库标记为隐藏并撤销分享，不删除题目数据，列表里会以「已下架」保留，可随时点「上架」恢复；普通作者不能通过重新分享或重新发布绕过管理员的下架。
+- 用户索引保存在 `admin/users.json`，是登录时补写的辅助索引；历史账号在按邮箱精确查询时也能直接读到。
+- 自动「重建索引」依赖 OSS 子账号具备 `oss:ListObjects` 权限；当前线上子账号仅有 Get/Put/Head，因此历史账号暂时不能自动回填。需要在阿里云 RAM 控制台给该子账号追加一条仅允许列取 `<OSS_BUCKET>/acct/*` 的策略，或让用户重新登录一次以补写索引。
+
+管理接口（都需要 `Authorization: Bearer <管理令牌>`，不需要 App apikey）：
+
+- `POST /admin/api/login`
+- `GET /admin/api/users?q=...`、`POST /admin/api/users`（`{ email, action: "disable" | "enable" }`）
+- `POST /admin/api/users/reindex`（`{ start_after }`）：分批从 `acct/` 重建用户索引，每次请求只处理一个账号，符合 ESA 子请求上限
+- `POST /admin/api/users/index`（`{ email }`）：按邮箱补写单个账号到用户索引，用于没有 `ListObjects` 权限时手动恢复列表
+- `GET /admin/api/banks?q=...`、`POST /admin/api/banks`（`{ bank_id, action: "feature" | "unfeature" | "unpublish" | "publish" }`；上架旧数据时可带 `share_code`）
+- `GET /admin/api/banks/{bank_id}`：题库详情预览；已下架的题库仍在管理列表中，可直接查看。兼容旧数据时可带 `?share_code=...` 读取已从目录移除的题库快照。
+
+登录失败 5 次会按来源 IP 锁定 15 分钟。未配置 `ADMIN_PASSWORD` 时管理页仍可打开，
+但登录接口返回 503，不会影响 App 的任何功能。
 
 ### AI 对话代理
 

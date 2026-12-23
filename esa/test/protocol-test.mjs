@@ -10,6 +10,7 @@
 
 // Node 18 没有全局 crypto（Node 20+ / 浏览器才有），补上 WebCrypto
 import { webcrypto } from 'node:crypto'
+import vm from 'node:vm'
 if (!globalThis.crypto) globalThis.crypto = webcrypto
 
 const FN_URL = new URL('../functions/api.js', import.meta.url)
@@ -22,9 +23,21 @@ const AI_KEY = 'sk-fake-test-key-DO-NOT-LEAK-0123456789abcdef'
 const AI_BASE = 'https://ai.upstream.test/v1'
 const AI_ENV = {} // AI 配置已在 OSS_ENV 中，测试钩子直接复用它
 
+const ADMIN_PASSWORD = 'AdminPass123!'
+const testEnc = new TextEncoder()
+const ADMIN_SALT = '0123456789abcdef0123456789abcdef'
+const ADMIN_HASH = await (async () => {
+  const key = await crypto.subtle.importKey('raw', testEnc.encode(ADMIN_PASSWORD), { name: 'PBKDF2' }, false, ['deriveBits'])
+  const salt = new Uint8Array(ADMIN_SALT.match(/.{2}/g).map((h) => parseInt(h, 16)))
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 10000, hash: 'SHA-256' }, key, 256)
+  return Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('')
+})()
 const OSS_ENV = {
   AUTH_SECRET,
   ANON_KEY,
+  ADMIN_PASSWORD_HASH: ADMIN_HASH,
+  ADMIN_PASSWORD_SALT: ADMIN_SALT,
+  ADMIN_PASSWORD_ITER: 10000,
   OSS_BUCKET: 'test-bucket',
   OSS_ACCESS_KEY_ID: 'test-ak',
   OSS_ACCESS_KEY_SECRET: 'test-sk',
@@ -122,6 +135,21 @@ globalThis.fetch = async (url, init = {}) => {
   const key = decodeURIComponent(u.pathname.replace(/^\//, ''))
   const method = (init.method || 'GET').toUpperCase()
 
+  if (method === 'GET' && u.searchParams.get('list-type') === '2' && u.searchParams.get('prefix') === 'acct/') {
+    stats.get++
+    const startAfter = u.searchParams.get('start-after') || ''
+    const max = Number(u.searchParams.get('max-keys') || '1000')
+    const keys = Array.from(objects.keys())
+      .filter((k) => /^acct\/[0-9a-f]{64}\.json$/.test(k) && (!startAfter || k > startAfter))
+      .sort()
+      .slice(0, max)
+    const xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<ListBucketResult>']
+      .concat(keys.map((k) => `<Contents><Key>${k.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</Key></Contents>`))
+      .concat('</ListBucketResult>')
+      .join('')
+    return new Response(xml, { status: 200 })
+  }
+
   if (method === 'GET') {
     stats.get++
     const obj = objects.get(key)
@@ -140,6 +168,11 @@ globalThis.fetch = async (url, init = {}) => {
     const etag = `"v${++etagSeq}"`
     objects.set(key, { body: new TextDecoder().decode(init.body), etag })
     return new Response(null, { status: 200, headers: { etag } })
+  }
+
+  if (method === 'DELETE') {
+    objects.delete(key)
+    return new Response(null, { status: 204 })
   }
 
   return new Response('unsupported', { status: 400 })
@@ -1247,6 +1280,269 @@ section('13. 云端公共题库 · 发布 / 搜索 / 详情 / 下架')
   check('下架后目录不再显示', afterOff.status === 200 && !afterOff.data?.banks?.some((b) => b.bank_id === 'QB-pub-1'))
   const detailAfter = await call({ path: '/public/v1/banks/QB-pub-1', headers: { apikey: ANON_KEY } })
   check('下架后详情不可读', detailAfter.status === 404, `实际 ${detailAfter.status}`)
+}
+
+section('15. 管理后台')
+{
+  const page = await callRaw({ path: '/admin' })
+  const pageText = await page.text()
+  check('管理页可访问', page.status === 200 && pageText.includes('CampusLink 管理后台'))
+  const adminScript = pageText.match(/<script>([\s\S]*?)<\/script>/)?.[1] || ''
+  let adminScriptOk = false
+  try { new vm.Script(adminScript, { filename: 'admin-page.js' }); adminScriptOk = true } catch {}
+  check('管理页脚本语法正确', adminScriptOk)
+  check('管理页有用户删除按钮', pageText.includes('data-value="delete"') && pageText.includes('确定删除账号'))
+  check('管理页有题库上架按钮', pageText.includes('data-value="publish"') && pageText.includes('上架'))
+  check('管理页操作按钮不直接挂在 td 上', !pageText.includes('<td class="row">') && pageText.includes('<td><div class="row">'))
+  check('管理页红色按钮文字为白色', pageText.includes('button.danger{background:var(--danger);color:#fff}'))
+  check('管理页使用中文字体回退', pageText.includes('Microsoft YaHei UI') && pageText.includes('Noto Sans CJK SC'))
+  check('管理页不回显管理员密码哈希', !pageText.includes(ADMIN_PASSWORD) && !pageText.includes(ADMIN_HASH))
+  const badLogin = await call({ method: 'POST', path: '/admin/api/login', body: { password: 'wrong-password' } })
+  check('管理员密码错误 → 401', badLogin.status === 401, `实际 ${badLogin.status}`)
+  for (let i = 0; i < 4; i++) {
+    await call({ method: 'POST', path: '/admin/api/login', body: { password: 'wrong-password' } })
+  }
+  const lockedLogin = await call({ method: 'POST', path: '/admin/api/login', body: { password: ADMIN_PASSWORD } })
+  check('连续失败后正确密码也被锁定 → 429', lockedLogin.status === 429, `实际 ${lockedLogin.status}`)
+  const lockedKeys = Array.from(objects.keys()).filter((k) => k.startsWith('admin-login/'))
+  check('登录限流写入 OSS 持久化', lockedKeys.some((k) => JSON.parse(objects.get(k).body).until > Date.now()))
+  const adminLogin = await call({
+    method: 'POST', path: '/admin/api/login',
+    headers: { 'x-forwarded-for': 'admin-ok' },
+    body: { password: ADMIN_PASSWORD },
+  })
+  check('管理员登录成功', adminLogin.status === 200 && typeof adminLogin.data?.token === 'string', `实际 ${adminLogin.status}`)
+  const adminH = { authorization: 'Bearer ' + adminLogin.data?.token }
+  objects.delete('admin/users.json')
+  const emptyIndexUsers = await call({ path: '/admin/api/users', headers: adminH })
+  check('空用户索引时列表为空', emptyIndexUsers.status === 200 && emptyIndexUsers.data?.users?.length === 0, JSON.stringify(emptyIndexUsers.data)?.slice(0, 160))
+  let cursor = ''
+  let reindexDone = false
+  for (let i = 0; i < 100; i++) {
+    const batch = await call({
+      method: 'POST', path: '/admin/api/users/reindex', headers: adminH,
+      body: { start_after: cursor },
+    })
+    if (batch.status !== 200) break
+    reindexDone = batch.data?.done === true
+    cursor = batch.data?.next_start_after || ''
+    if (reindexDone || !cursor) break
+  }
+  check('分批重建用户索引完成', reindexDone)
+  const rebuiltUsers = await call({ path: '/admin/api/users', headers: adminH })
+  check('重建后用户列表包含已注册用户', rebuiltUsers.status === 200 && rebuiltUsers.data?.users?.some((u) => u.email === EMAIL), JSON.stringify(rebuiltUsers.data)?.slice(0, 300))
+  objects.delete('admin/users.json')
+  const manualIndex = await call({
+    method: 'POST', path: '/admin/api/users/index', headers: adminH,
+    body: { email: EMAIL },
+  })
+  check('按邮箱补写用户索引 → 200', manualIndex.status === 200 && manualIndex.data?.added === true, `实际 ${manualIndex.status}`)
+  const manualIndexRepeat = await call({
+    method: 'POST', path: '/admin/api/users/index', headers: adminH,
+    body: { email: EMAIL },
+  })
+  check('重复补写索引不追加', manualIndexRepeat.status === 200 && manualIndexRepeat.data?.added === false, `实际 ${manualIndexRepeat.status}`)
+  const afterManualIndex = await call({ path: '/admin/api/users', headers: adminH })
+  check('手动补写后用户列表可见', afterManualIndex.status === 200 && afterManualIndex.data?.users?.some((u) => u.email === EMAIL), JSON.stringify(afterManualIndex.data)?.slice(0, 300))
+  const noApiKey = await call({ path: '/admin/api/users', headers: { apikey: '', ...adminH } })
+  check('管理接口无需 App apikey', noApiKey.status === 200, `实际 ${noApiKey.status}`)
+  const normalTokenForbidden = await call({ path: '/admin/api/users', headers: { authorization: 'Bearer ' + (session?.access_token || '') } })
+  check('普通用户令牌不能访问管理接口', normalTokenForbidden.status === 401, `实际 ${normalTokenForbidden.status}`)
+  const userList = await call({ path: '/admin/api/users', headers: adminH })
+  check('用户列表包含已注册用户', userList.status === 200 && userList.data?.users?.some((u) => u.email === EMAIL), JSON.stringify(userList.data)?.slice(0, 300))
+  const userId = userList.data?.users?.find((u) => u.email === EMAIL)?.id
+  const bankList = await call({ path: '/admin/api/banks', headers: adminH })
+  check('题库列表可读', bankList.status === 200 && Array.isArray(bankList.data?.banks))
+  // 上一组用例已撤销 PUB12345；管理端操作要用新分享码发布
+  const pubLogin = await call({
+    method: 'POST', path: '/auth/v1/token?grant_type=password',
+    body: { email: 'pubtester@example.edu', password: 'ExamplePub123!' },
+  })
+  const adminShareCode = 'PUBADMIN1'
+  const adminShare = await call({
+    method: 'POST', path: '/public/v1/share',
+    headers: { authorization: 'Bearer ' + pubLogin.data?.access_token },
+    body: {
+      bank_id: 'QB-pub-1', name: '人工智能应用导论 · 选择判断填空专项',
+      visibility: 'PUBLIC', share_id: 'QSH-admin-1', share_code: adminShareCode,
+    },
+  })
+  check('管理端测试用新分享码 → 200', adminShare.status === 200, `实际 ${adminShare.status}`)
+  const repub = await call({
+    method: 'POST', path: '/public/v1/publish',
+    headers: { authorization: 'Bearer ' + pubLogin.data?.access_token },
+    body: {
+      bank_id: 'QB-pub-1', share_code: adminShareCode, name: '人工智能应用导论 · 选择判断填空专项',
+      visibility: 'PUBLIC', question_count: 2, tags: ['第1章'],
+    },
+  })
+  check('重新发布供管理端测试 → 200', repub.status === 200, `实际 ${repub.status}`)
+  const adminDetail = await call({ path: '/admin/api/banks/QB-pub-1?share_code=PUBADMIN1', headers: adminH })
+  check('管理端题库详情可读', adminDetail.status === 200 && adminDetail.data?.total === 2 && adminDetail.data?.questions?.length === 2, `实际 ${adminDetail.status}`)
+  const adminDetailForbidden = await call({ path: '/admin/api/banks/QB-pub-1?share_code=PUBADMIN1' })
+  check('无令牌不能读题库详情', adminDetailForbidden.status === 401, `实际 ${adminDetailForbidden.status}`)
+  const wrongBankShare = await call({ path: '/admin/api/banks/QB-other?share_code=PUBADMIN1', headers: adminH })
+  check('详情拒绝不属于题库的分享码', wrongBankShare.status === 404, `实际 ${wrongBankShare.status}`)
+  const adminFeature = await call({
+    method: 'POST', path: '/admin/api/banks', headers: adminH,
+    body: { bank_id: 'QB-pub-1', action: 'feature' },
+  })
+  check('管理员推荐题库 → 200', adminFeature.status === 200, `实际 ${adminFeature.status}`)
+  const afterFeature = await call({ path: '/admin/api/banks', headers: adminH })
+  check('推荐标签写入公共目录', afterFeature.status === 200 && afterFeature.data?.banks?.some((b) => b.bank_id === 'QB-pub-1' && b.tags?.includes('推荐')), JSON.stringify(afterFeature.data)?.slice(0, 200))
+  const adminUnfeature = await call({
+    method: 'POST', path: '/admin/api/banks', headers: adminH,
+    body: { bank_id: 'QB-pub-1', action: 'unfeature' },
+  })
+  check('管理员取消推荐 → 200', adminUnfeature.status === 200, `实际 ${adminUnfeature.status}`)
+  const adminUnpublish = await call({
+    method: 'POST', path: '/admin/api/banks', headers: adminH,
+    body: { bank_id: 'QB-pub-1', action: 'unpublish' },
+  })
+  check('管理员下架题库 → 200', adminUnpublish.status === 200, `实际 ${adminUnpublish.status}`)
+  const afterAdminUnpublish = await call({ path: '/admin/api/banks', headers: adminH })
+  check('下架后管理列表保留题库并标记已下架', afterAdminUnpublish.status === 200 && afterAdminUnpublish.data?.banks?.some((b) => b.bank_id === 'QB-pub-1' && b.hidden === true), JSON.stringify(afterAdminUnpublish.data)?.slice(0, 300))
+  const publicAfterUnpublish = await call({ path: '/public/v1/banks', headers: { apikey: ANON_KEY } })
+  check('管理员下架后公共目录不显示', publicAfterUnpublish.status === 200 && !publicAfterUnpublish.data?.banks?.some((b) => b.bank_id === 'QB-pub-1'), JSON.stringify(publicAfterUnpublish.data)?.slice(0, 200))
+  const detailAfterAdminUnpublish = await call({ path: '/public/v1/banks/QB-pub-1', headers: { apikey: ANON_KEY } })
+  check('管理员下架后公共详情 404', detailAfterAdminUnpublish.status === 404, `实际 ${detailAfterAdminUnpublish.status}`)
+  const shareAfterAdminUnpublish = await call({ path: '/public/v1/share/PUBADMIN1', headers: { apikey: ANON_KEY } })
+  check('管理员下架后分享码失效', shareAfterAdminUnpublish.status === 404, `实际 ${shareAfterAdminUnpublish.status}`)
+  const authorReshare = await call({
+    method: 'POST', path: '/public/v1/share',
+    headers: { authorization: 'Bearer ' + pubLogin.data?.access_token },
+    body: {
+      bank_id: 'QB-pub-1', name: '人工智能应用导论 · 选择判断填空专项',
+      visibility: 'PUBLIC', share_id: 'QSH-admin-1', share_code: adminShareCode,
+    },
+  })
+  check('作者重新分享不能绕过管理员下架', authorReshare.status === 403, `实际 ${authorReshare.status}`)
+  const authorRepublishHidden = await call({
+    method: 'POST', path: '/public/v1/publish',
+    headers: { authorization: 'Bearer ' + pubLogin.data?.access_token },
+    body: {
+      bank_id: 'QB-pub-1', share_code: adminShareCode, name: '人工智能应用导论 · 选择判断填空专项',
+      visibility: 'PUBLIC', question_count: 2, tags: ['第1章'],
+    },
+  })
+  check('作者重新发布不能绕过管理员下架', authorRepublishHidden.status === 403, `实际 ${authorRepublishHidden.status}`)
+  const authorRevokeHidden = await call({
+    method: 'POST', path: '/public/v1/publish',
+    headers: { authorization: 'Bearer ' + pubLogin.data?.access_token },
+    body: { bank_id: 'QB-pub-1', revoke: true, visibility: 'PRIVATE' },
+  })
+  check('作者撤销不会删除管理端隐藏项', authorRevokeHidden.status === 200, `实际 ${authorRevokeHidden.status}`)
+  const catalogAfterAuthorRevoke = await call({ path: '/admin/api/banks', headers: adminH })
+  check('作者撤销后隐藏项仍在管理列表', catalogAfterAuthorRevoke.status === 200 && catalogAfterAuthorRevoke.data?.banks?.some((b) => b.bank_id === 'QB-pub-1' && b.hidden === true), JSON.stringify(catalogAfterAuthorRevoke.data)?.slice(0, 300))
+  const adminPublish = await call({
+    method: 'POST', path: '/admin/api/banks', headers: adminH,
+    body: { bank_id: 'QB-pub-1', action: 'publish' },
+  })
+  check('管理员重新上架题库 → 200', adminPublish.status === 200 && adminPublish.data?.hidden === false, `实际 ${adminPublish.status} ${adminPublish.text?.slice(0, 120)}`)
+  const afterAdminPublish = await call({ path: '/admin/api/banks', headers: adminH })
+  check('上架后管理列表不再标记已下架', afterAdminPublish.status === 200 && afterAdminPublish.data?.banks?.some((b) => b.bank_id === 'QB-pub-1' && !b.hidden), JSON.stringify(afterAdminPublish.data)?.slice(0, 300))
+  const publicAfterPublish = await call({ path: '/public/v1/banks', headers: { apikey: ANON_KEY } })
+  check('上架后公共目录重新显示', publicAfterPublish.status === 200 && publicAfterPublish.data?.banks?.some((b) => b.bank_id === 'QB-pub-1'), JSON.stringify(publicAfterPublish.data)?.slice(0, 200))
+  const detailAfterAdminPublish = await call({ path: '/public/v1/banks/QB-pub-1', headers: { apikey: ANON_KEY } })
+  check('上架后公共详情恢复可读', detailAfterAdminPublish.status === 200 && detailAfterAdminPublish.data?.questions?.length === 2, `实际 ${detailAfterAdminPublish.status}`)
+  const shareAfterAdminPublish = await call({ path: '/public/v1/share/PUBADMIN1', headers: { apikey: ANON_KEY } })
+  check('上架后分享码恢复可用', shareAfterAdminPublish.status === 200 && shareAfterAdminPublish.data?.questions?.length === 2, `实际 ${shareAfterAdminPublish.status}`)
+  const legacyUid = pubLogin.data?.user?.id || 'pub-legacy-uid'
+  // 旧数据恢复：目录项已被删除、快照题目标签只存在 tags_json 时，上架后能补齐标签
+  objects.set('shared/shares/LEGACY01.json', {
+    body: JSON.stringify({
+      share: { user_id: legacyUid, share_id: 'QSH-legacy', bank_id: 'QB-legacy-1', share_code: 'LEGACY01', visibility: 'PUBLIC', expires_at: null, revoked_at: '2026-01-01T00:00:00.000Z', created_at: 1000, deleted_at: null },
+      bank: { user_id: legacyUid, bank_id: 'QB-legacy-1', name: '旧版隐藏题库', description: '旧数据', visibility: 'PUBLIC', updated_at: '2026-01-01T00:00:00.000Z', deleted_at: null },
+      questions: [
+        { question_id: 'Q-L1', bank_id: 'QB-legacy-1', type: 'SINGLE', stem: '题1', tags_json: '["旧标签","第1章"]', deleted_at: null },
+        { question_id: 'Q-L2', bank_id: 'QB-legacy-1', type: 'SINGLE', stem: '题2', tags_json: '["第2章"]', deleted_at: null },
+      ],
+    }),
+    etag: '"legacy-v1"',
+  })
+  const legacyPublish = await call({
+    method: 'POST', path: '/admin/api/banks', headers: adminH,
+    body: { bank_id: 'QB-legacy-1', action: 'publish', share_code: 'LEGACY01' },
+  })
+  check('旧数据按分享码上架 → 200', legacyPublish.status === 200 && legacyPublish.data?.hidden === false, `实际 ${legacyPublish.status} ${legacyPublish.text?.slice(0, 120)}`)
+  const legacyBanks = await call({ path: '/admin/api/banks', headers: adminH })
+  const legacyRow = legacyBanks.data?.banks?.find((b) => b.bank_id === 'QB-legacy-1')
+  check('旧数据上架后从 tags_json 补齐标签', !!legacyRow && legacyRow.tags?.includes('旧标签') && legacyRow.tags?.includes('第1章') && legacyRow.tags?.includes('第2章') && legacyRow.question_count === 2, JSON.stringify(legacyRow)?.slice(0, 300))
+  const legacyDetail = await call({ path: '/public/v1/banks/QB-legacy-1', headers: { apikey: ANON_KEY } })
+  check('旧数据上架后公共详情可读', legacyDetail.status === 200 && legacyDetail.data?.questions?.length === 2, `实际 ${legacyDetail.status}`)
+  const legacyOff = await call({
+    method: 'POST', path: '/admin/api/banks', headers: adminH,
+    body: { bank_id: 'QB-legacy-1', action: 'unpublish' },
+  })
+  check('旧数据上架后可再次下架', legacyOff.status === 200 && legacyOff.data?.hidden === true, `实际 ${legacyOff.status}`)
+  const legacyList = await call({ path: '/public/v1/banks', headers: { apikey: ANON_KEY } })
+  check('旧数据再次下架后公共目录不显示', legacyList.status === 200 && !legacyList.data?.banks?.some((b) => b.bank_id === 'QB-legacy-1'), JSON.stringify(legacyList.data)?.slice(0, 200))
+  const republishRevoked = await call({
+    method: 'POST', path: '/public/v1/publish',
+    headers: { authorization: 'Bearer ' + pubLogin.data?.access_token },
+    body: {
+      bank_id: 'QB-pub-1', share_code: 'PUB12345', name: '人工智能应用导论 · 选择判断填空专项',
+      visibility: 'PUBLIC', question_count: 2, tags: ['第1章'],
+    },
+  })
+  check('已撤销分享码不能重新发布', republishRevoked.status === 403, `实际 ${republishRevoked.status}`)
+  const disable = await call({
+    method: 'POST', path: '/admin/api/users',
+    headers: adminH,
+    body: { email: EMAIL, action: 'disable' },
+  })
+  check('禁用用户 → 200', disable.status === 200 && disable.data?.disabled === true, `实际 ${disable.status}`)
+  const blockedLogin = await call({
+    method: 'POST', path: '/auth/v1/token?grant_type=password',
+    body: { email: EMAIL, password: 'ExamplePass123!' },
+  })
+  check('被禁用用户无法登录', blockedLogin.status === 403, `实际 ${blockedLogin.status}`)
+  const blockedSync = await call({
+    path: '/rest/v1/todos',
+    headers: { authorization: 'Bearer ' + (session?.access_token || '') },
+  })
+  check('被禁用用户旧令牌无法同步', blockedSync.status === 403, `实际 ${blockedSync.status}`)
+  const enable = await call({
+    method: 'POST', path: '/admin/api/users',
+    headers: adminH,
+    body: { id: userId, action: 'enable' },
+  })
+  check('启用用户 → 200', enable.status === 200 && enable.data?.disabled === false, `实际 ${enable.status}`)
+  const relogin = await call({
+    method: 'POST', path: '/auth/v1/token?grant_type=password',
+    body: { email: EMAIL, password: 'ExamplePass123!' },
+  })
+  check('启用后用户可重新登录', relogin.status === 200, `实际 ${relogin.status}`)
+  const deleteEmail = 'delete-tester@example.edu'
+  const deleteSignup = await call({
+    method: 'POST', path: '/auth/v1/signup',
+    body: { email: deleteEmail, password: 'DeleteTest123!' },
+  })
+  check('删除测试账号注册成功', deleteSignup.status === 200, `实际 ${deleteSignup.status}`)
+  const deleteUid = deleteSignup.data?.user?.id
+  await call({
+    method: 'POST', path: '/rest/v1/todos?on_conflict=user_id,todo_id',
+    headers: {
+      authorization: 'Bearer ' + deleteSignup.data?.access_token,
+      prefer: 'resolution=merge-duplicates,return=representation',
+    },
+    body: [{ user_id: deleteUid, todo_id: 'DEL-TODO-1', title: '删除账号保留数据', created_at: 1000, updated_at: 1000, deleted_at: null }],
+  })
+  const deleteAccount = await call({
+    method: 'POST', path: '/admin/api/users',
+    headers: adminH,
+    body: { email: deleteEmail, action: 'delete' },
+  })
+  check('删除用户 → 200', deleteAccount.status === 200 && deleteAccount.data?.deleted === true, `实际 ${deleteAccount.status}`)
+  const deletedLogin = await call({
+    method: 'POST', path: '/auth/v1/token?grant_type=password',
+    body: { email: deleteEmail, password: 'DeleteTest123!' },
+  })
+  check('删除后账号无法登录', deletedLogin.status === 403, `实际 ${deletedLogin.status}`)
+  const afterDeleteList = await call({ path: '/admin/api/users', headers: adminH })
+  check('删除后用户列表不再显示该账号', afterDeleteList.status === 200 && !afterDeleteList.data?.users?.some((u) => u.email === deleteEmail), JSON.stringify(afterDeleteList.data)?.slice(0, 200))
+  const dataFile = objects.get(`data/${deleteUid}/todos.json`)
+  check('删除账号不删除用户数据文件', !!dataFile && dataFile.body.includes('DEL-TODO-1'))
 }
 
 

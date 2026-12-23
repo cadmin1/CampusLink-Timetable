@@ -58,6 +58,13 @@ const PBKDF2_ITER = 10000
 const DATA_MAX_BYTES = 4 * 1024 * 1024
 const BODY_MAX_BYTES = 2 * 1024 * 1024
 
+// 管理员：独立口令（部署时注入 PBKDF2 哈希与盐），令牌 4 小时过期。
+// 管理页面由本函数直接返回，避免再部署一个静态站点。
+const ADMIN_TOKEN_TTL = 4 * 3600
+const ADMIN_INDEX_KEY = 'admin/users.json'
+const ADMIN_LOGIN_MAX = 5
+const ADMIN_LOGIN_LOCK_MS = 15 * 60 * 1000
+
 // ======================================================================
 // 基础工具
 // ======================================================================
@@ -181,7 +188,7 @@ function ossTimestamp() {
  *    不能写成 `host:...`；
  * 2. 请求不能带 content-type，它是默认参与签名的头，带了就失配。
  */
-async function ossSignedUrl(cfg, method, key, expires = 900) {
+async function ossSignedUrl(cfg, method, key, expires = 900, extraParams = {}) {
   const timestamp = ossTimestamp()
   const date = timestamp.slice(0, 8)
   const scope = `${date}/${cfg.region}/oss/aliyun_v4_request`
@@ -190,6 +197,7 @@ async function ossSignedUrl(cfg, method, key, expires = 900) {
     'x-oss-date': timestamp,
     'x-oss-expires': String(expires),
     'x-oss-signature-version': 'OSS4-HMAC-SHA256',
+    ...extraParams,
   }
   const canonicalQuery = Object.keys(params)
     .sort()
@@ -250,8 +258,10 @@ async function ossPutJson(cfg, key, value, etag) {
     err.code = 'TOO_LARGE'
     throw err
   }
+  // 管理端的对象（用户索引、登录限流、账号状态）没有稳定的 ETag 写入语义；
+  // 线上 OSS 实测启用 if-match 会返回 NotImplemented，因此这些路径只做普通覆盖写。
   const headers = {}
-  if (etag) headers['if-match'] = etag
+  if (etag && !key.startsWith('admin/') && !key.startsWith('acct/')) headers['if-match'] = etag
   const res = await fetch(await ossSignedUrl(cfg, 'PUT', key), {
     method: 'PUT',
     headers,
@@ -302,6 +312,495 @@ async function loadTable(cfg, uid, table) {
     return { rows: {}, profile: value && typeof value === 'object' ? value : null }
   }
   return { rows: value && typeof value === 'object' ? value : {}, profile: null }
+}
+
+async function loadAdminIndex(cfg) {
+  const { value } = await ossGetJson(cfg, ADMIN_INDEX_KEY)
+  return value && typeof value === 'object' && Array.isArray(value.users) ? value : { users: [] }
+}
+
+function decodeXmlText(s) {
+  return String(s || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+}
+
+/** 列一批 acct/ 对象；start_after 用于分批，单请求只处理一个账号。 */
+async function listAccountKeys(cfg, startAfter) {
+  const extra = { 'list-type': '2', prefix: 'acct/', 'max-keys': '1' }
+  if (startAfter) extra['start-after'] = startAfter
+  // ListObjectsV2 必须请求桶根目录，用 prefix 过滤；请求 /acct/ 会被当成取对象本身。
+  const url = await ossSignedUrl(cfg, 'GET', '', 900, extra)
+  const res = await fetch(url)
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 200)
+    throw new Error(`OSS ListObjects 失败：${res.status} ${detail}`)
+  }
+  const xml = await res.text()
+  const keys = []
+  for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) {
+    const key = decodeXmlText(m[1])
+    if (/^acct\/[0-9a-f]{64}\.json$/.test(key)) keys.push(key)
+  }
+  return keys
+}
+
+/** 一次把最多一个未索引账号补进 admin/users.json，返回下一批游标。 */
+async function rebuildAdminIndexBatch(cfg, startAfter) {
+  const { value: indexRaw, etag } = await ossGetJson(cfg, ADMIN_INDEX_KEY)
+  const index = indexRaw && Array.isArray(indexRaw.users) ? indexRaw : { users: [] }
+  const keys = await listAccountKeys(cfg, startAfter)
+  if (!keys.length) return { ok: true, added: 0, done: true, next_start_after: null }
+
+  let added = 0
+  for (const key of keys) {
+    const { value: row } = await ossGetJson(cfg, key)
+    if (!row?.email || findAdminEntry(index, row.email)) continue
+    index.users.push({
+      email: row.email,
+      id: row.id,
+      created_at: row.created_at || null,
+      disabled: !!row.disabled,
+    })
+    added = 1
+    break
+  }
+  if (added) {
+    const saved = await saveAdminIndex(cfg, index, etag)
+    if (saved.conflict || saved.tooLarge) return restError(409, '用户索引更新冲突，请重试')
+  }
+  return { ok: true, added, done: false, next_start_after: keys[keys.length - 1] }
+}
+
+async function saveAdminIndex(cfg, index, etag) {
+  if (index.users.length > 5000) return { conflict: true, etag: null, tooLarge: true }
+  index.users.sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')))
+  return await ossPutJson(cfg, ADMIN_INDEX_KEY, index, etag)
+}
+
+async function adminPasswordConfigured(cfg) {
+  return !!(cfg.adminPasswordHash && cfg.adminPasswordSalt)
+}
+
+async function verifyAdminPassword(cfg, password) {
+  if (!(await adminPasswordConfigured(cfg))) return false
+  const hash = await pbkdf2(String(password || ''), cfg.adminPasswordSalt, Number(cfg.adminPasswordIter || PBKDF2_ITER))
+  return safeEqual(hash, cfg.adminPasswordHash)
+}
+
+async function issueAdminToken(cfg) {
+  const now = Math.floor(Date.now() / 1000)
+  return signJwt(
+    { role: 'campuslink_admin', sub: 'admin', aud: 'campuslink-admin', iat: now, exp: now + ADMIN_TOKEN_TTL },
+    cfg.authSecret,
+  )
+}
+
+async function requireAdmin(cfg, request) {
+  const payload = await verifyJwt(bearer(request) || '', cfg.authSecret)
+  if (!payload || payload.role !== 'campuslink_admin' || payload.aud !== 'campuslink-admin') {
+    return { error: restError(401, '管理员登录已过期') }
+  }
+  return { payload }
+}
+
+function publicUserView(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    created_at: row.created_at || null,
+    disabled: !!row.disabled,
+    disabled_at: row.disabled_at || null,
+  }
+}
+
+function findAdminEntry(index, emailOrId) {
+  const needle = String(emailOrId || '').toLowerCase()
+  return index.users.find((u) => String(u.email || '').toLowerCase() === needle || String(u.id || '') === needle)
+}
+
+/** 管理后台靠索引列出用户；注册时顺手补索引，失败不影响主流程。 */
+async function runCatchingSafe(fn) {
+  try { return await fn() } catch { return null }
+}
+
+async function ensureAdminUserIndex(cfg, row) {
+  if (!row?.email) return
+  const { value, etag } = await ossGetJson(cfg, ADMIN_INDEX_KEY)
+  const index = value && Array.isArray(value.users) ? value : { users: [] }
+  if (findAdminEntry(index, row.email)) return
+  index.users.push({
+    email: row.email,
+    id: row.id,
+    created_at: row.created_at || null,
+    disabled: !!row.disabled,
+  })
+  await saveAdminIndex(cfg, index, etag)
+}
+
+async function adminLoginKey(request) {
+  const raw = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'local'
+  return `admin-login/${await sha256Hex(String(raw).split(',')[0].trim())}.json`
+}
+
+async function handleAdminLogin(cfg, request) {
+  if (!(await adminPasswordConfigured(cfg))) {
+    return restError(503, '管理员密码未配置：部署时设置 ADMIN_PASSWORD')
+  }
+  const key = await adminLoginKey(request)
+  const { value: rawAttempts } = await ossGetJson(cfg, key)
+  const attempts = {
+    count: Number(rawAttempts?.count) || 0,
+    until: Number(rawAttempts?.until) || 0,
+  }
+  if (attempts.until > Date.now()) return restError(429, '尝试过多，请稍后再试')
+  const body = await readJson(request)
+  if (!(await verifyAdminPassword(cfg, body?.password))) {
+    attempts.count += 1
+    if (attempts.count >= ADMIN_LOGIN_MAX) attempts.until = Date.now() + ADMIN_LOGIN_LOCK_MS
+    await ossPutJson(cfg, key, attempts)
+    return restError(401, '管理员密码错误')
+  }
+  // 明文密码绝不写入存储；这里只清掉匿名 IP 对应的失败计数
+  await ossPutJson(cfg, key, { count: 0, until: 0 })
+  return json({ token: await issueAdminToken(cfg), expires_in: ADMIN_TOKEN_TTL })
+}
+
+async function handleAdminUsers(cfg, request, url) {
+  const method = request.method.toUpperCase()
+  const q = String(url.searchParams.get('q') || '').trim().toLowerCase()
+  if (method === 'GET') {
+    const { value: indexRaw } = await ossGetJson(cfg, ADMIN_INDEX_KEY)
+    const index = indexRaw && Array.isArray(indexRaw.users) ? indexRaw : { users: [] }
+    const users = index.users
+      .filter((u) => !q || String(u.email || '').toLowerCase().includes(q) || String(u.id || '').includes(q))
+      .map((u) => publicUserView(u))
+    // 索引是登录时补写的；历史账号可能尚未进索引，按邮箱精确查询时直接读账号对象
+    if (q.includes('@') && !users.some((u) => String(u.email || '').toLowerCase() === q)) {
+      const { value: row } = await ossGetJson(cfg, await acctKey(q))
+      if (row) users.push(publicUserView(row))
+    }
+    return json({ users })
+  }
+
+  const body = await readJson(request)
+  const target = String(body?.email || body?.id || '').trim().toLowerCase()
+  if (!target) return restError(400, '缺少用户邮箱或 ID')
+  // 账号对象按邮箱哈希存储；传 ID 时先从管理索引解析出邮箱
+  const { value: indexRaw, etag: indexEtag } = await ossGetJson(cfg, ADMIN_INDEX_KEY)
+  const index = indexRaw && Array.isArray(indexRaw.users) ? indexRaw : { users: [] }
+  const indexed = findAdminEntry(index, target)
+  const email = indexed?.email ? String(indexed.email) : target
+  const { value: row, etag } = await ossGetJson(cfg, await acctKey(email))
+  if (!row) return restError(404, '用户不存在')
+  let entry = indexed || findAdminEntry(index, row.email)
+  if (!entry) {
+    entry = { email: row.email, id: row.id }
+    index.users.push(entry)
+  }
+  if (body?.action === 'disable') {
+    const disabledAt = new Date().toISOString()
+    entry.disabled = true
+    entry.disabled_at = disabledAt
+    row.disabled = true
+    row.disabled_at = disabledAt
+    row.tv = (row.tv || 0) + 1
+    await ossPutJson(cfg, await acctKey(row.email), row, etag)
+    const saved = await saveAdminIndex(cfg, index, indexEtag)
+    if (saved.conflict || saved.tooLarge) return restError(409, '用户索引更新冲突，请重试')
+    return json({ ok: true, disabled: true })
+  }
+  if (body?.action === 'enable') {
+    entry.disabled = false
+    delete entry.disabled_at
+    delete row.disabled
+    delete row.disabled_at
+    await ossPutJson(cfg, await acctKey(row.email), row, etag)
+    const saved = await saveAdminIndex(cfg, index, indexEtag)
+    if (saved.conflict || saved.tooLarge) return restError(409, '用户索引更新冲突，请重试')
+    return json({ ok: true, disabled: false })
+  }
+  if (body?.action === 'delete') {
+    const key = await acctKey(row.email)
+    // 线上 OSS 子账号只有 Get/Put/Head；这里用覆盖写让账号立即失效并移出索引，
+    // 用户数据文件保留，便于误删后找回，也不依赖 DeleteObject 权限。
+    const deletedAt = new Date().toISOString()
+    const salt = randomHex(16)
+    await ossPutJson(cfg, key, {
+      ...row,
+      disabled: true,
+      deleted: true,
+      deleted_at: deletedAt,
+      disabled_at: deletedAt,
+      tv: (row.tv || 0) + 1,
+      salt,
+      hash: randomHex(32),
+      iter: PBKDF2_ITER,
+    })
+    const next = { users: index.users.filter((u) => String(u.email || '').toLowerCase() !== String(row.email).toLowerCase()) }
+    const saved = await saveAdminIndex(cfg, next, indexEtag)
+    if (saved.conflict || saved.tooLarge) return restError(409, '用户索引更新冲突，账号已失效但索引未更新，请重试')
+    return json({ ok: true, deleted: true })
+  }
+  return restError(400, '不支持的用户操作')
+}
+
+/** 从快照题目提取目录标签：题目标签可能存为数组 tags 或 JSON 字符串 tags_json。 */
+function collectTagsFromQuestions(questions, limit = 8) {
+  const out = []
+  for (const q of Array.isArray(questions) ? questions : []) {
+    let tags = q?.tags
+    if (!Array.isArray(tags) && typeof q?.tags_json === 'string') {
+      try { tags = JSON.parse(q.tags_json) } catch { tags = [] }
+    }
+    for (const t of Array.isArray(tags) ? tags : []) {
+      const s = String(t || '').trim()
+      if (s && !out.includes(s)) out.push(s)
+      if (out.length >= limit) return out
+    }
+  }
+  return out
+}
+
+async function handleAdminBanks(cfg, request, url) {
+  const method = request.method.toUpperCase()
+  const catalog = await readPublicCatalog(cfg)
+  if (method === 'GET') {
+    const q = String(url.searchParams.get('q') || '').trim().toLowerCase()
+    const banks = Object.values(catalog.banks)
+      .filter((b) => {
+        if (!q) return true
+        const hay = [b.name, b.description, b.bank_id, ...(Array.isArray(b.tags) ? b.tags : [])]
+          .map((x) => String(x || '').toLowerCase())
+          .join(' ')
+        return hay.includes(q)
+      })
+      .map((b) => ({
+        bank_id: b.bank_id,
+        name: b.name,
+        description: b.description,
+        question_count: b.question_count,
+        tags: b.tags,
+        updated_at: b.updated_at,
+        share_code: b.share_code,
+        hidden: !!b.hidden,
+        unpublished_at: b.unpublished_at || null,
+      }))
+    // 已下架的排后面，其余保持目录中的顺序
+    banks.sort((a, b) => Number(a.hidden) - Number(b.hidden))
+    return json({ banks })
+  }
+  const body = await readJson(request)
+  const bankId = String(body?.bank_id || '').trim()
+  const action = body?.action
+  if (!isValidId(bankId)) return restError(400, 'invalid bank_id')
+  let entry = catalog.banks[bankId]
+  if (action === 'publish' && !entry) {
+    // 兼容旧数据：早期“下架”会删除目录项，但分享快照仍在；
+    // 管理员可按分享码从快照恢复目录项并重新上架。
+    const code = String(body?.share_code || '').trim().toUpperCase()
+    if (!isValidId(code)) return restError(404, '公共题库不存在')
+    const snap = await readShareSnapshot(cfg, code)
+    if (!snap || !snap.bank || String(snap.bank.bank_id || '') !== bankId) {
+      return restError(404, '题库快照不存在')
+    }
+    const qs = Array.isArray(snap.questions) ? snap.questions.filter((q) => !q.deleted_at) : []
+    const tags = collectTagsFromQuestions(qs)
+    entry = {
+      bank_id: bankId,
+      uid: snap.bank.user_id,
+      share_code: code,
+      name: String(snap.bank.name || '未命名题库'),
+      description: String(snap.bank.description || ''),
+      question_count: qs.length,
+      tags,
+      updated_at: snap.bank.updated_at || new Date().toISOString(),
+      hidden: true,
+    }
+    catalog.banks[bankId] = entry
+  }
+  if (!entry) return restError(404, '公共题库不存在')
+  if (action === 'feature') {
+    entry.tags = Array.isArray(entry.tags) ? entry.tags : []
+    if (!entry.tags.includes('推荐')) entry.tags.unshift('推荐')
+  } else if (action === 'unfeature') {
+    entry.tags = (entry.tags || []).filter((t) => t !== '推荐')
+  } else if (action === 'unpublish') {
+    // 下架 = 隐藏目录项 + 撤销分享快照；不删除题目数据，可由管理员重新上架。
+    entry.hidden = true
+    entry.unpublished_at = new Date().toISOString()
+    const code = String(entry.share_code || '')
+    if (isValidId(code)) {
+      const snap = await readShareSnapshot(cfg, code)
+      if (snap && snap.share) {
+        const now = new Date().toISOString()
+        snap.share = { ...snap.share, revoked_at: now, admin_revoked_at: now }
+        await ossPutJson(cfg, `shared/shares/${code}.json`, snap)
+      }
+    }
+  } else if (action === 'publish') {
+    const code = String(entry.share_code || '')
+    if (!isValidId(code)) return restError(400, '缺少分享码，无法上架')
+    const snap = await readShareSnapshot(cfg, code)
+    if (!snap || !snap.bank || String(snap.bank.bank_id || '') !== bankId) {
+      return restError(404, '题库快照不存在')
+    }
+    if (snap.bank.deleted_at) return restError(400, '题库已删除，无法上架')
+    if (snap.share?.deleted_at) return restError(400, '分享已删除，无法上架')
+    if (snap.share?.expires_at != null && Number(snap.share.expires_at) < Date.now()) {
+      return restError(400, '分享已过期，无法上架')
+    }
+    if (snap.share) {
+      snap.share = { ...snap.share, revoked_at: null }
+      delete snap.share.admin_revoked_at
+      await ossPutJson(cfg, `shared/shares/${code}.json`, snap)
+    }
+    // 旧数据从快照恢复时可能没带标签，上架时补齐
+    if (!Array.isArray(entry.tags) || entry.tags.length === 0) {
+      entry.tags = collectTagsFromQuestions(snap.questions)
+    }
+    delete entry.hidden
+    delete entry.unpublished_at
+    entry.updated_at = new Date().toISOString()
+  } else {
+    return restError(400, '不支持的题库操作')
+  }
+  await ossPutJson(cfg, 'public/catalog.json', catalog)
+  return json({ ok: true, action, hidden: !!entry.hidden })
+}
+
+/** 管理端详情：目录项下架后会标记 hidden，旧数据可能已删除，优先使用列表里记录的 share_code 读取快照。 */
+async function handleAdminBankDetail(cfg, request, url, bankId) {
+  if (request.method.toUpperCase() !== 'GET') return restError(405, 'method not allowed')
+  if (!isValidId(bankId)) return restError(400, 'invalid bank_id')
+  const fromQuery = String(url.searchParams.get('share_code') || '').trim().toUpperCase()
+  let code = isValidId(fromQuery) ? fromQuery : ''
+  if (!code) {
+    const catalog = await readPublicCatalog(cfg)
+    code = String(catalog.banks[bankId]?.share_code || '')
+  }
+  if (!isValidId(code)) return restError(404, '题库快照不存在')
+  const snap = await readShareSnapshot(cfg, code)
+  if (!snap || !snap.bank) return restError(404, '题库快照不存在')
+  if (String(snap.bank.bank_id || '') !== bankId) return restError(404, '题库快照不存在')
+  const all = Array.isArray(snap.questions) ? snap.questions.filter((q) => !q.deleted_at) : []
+  return json({
+    bank: snap.bank,
+    // 管理员可以检查已撤销分享的快照，便于排查下架后的残留数据
+    share_status: snap.share?.revoked_at || snap.share?.deleted_at ? 'revoked' : 'active',
+    total: all.length,
+    // 详情只做预览：截断长文本并去掉大体积图片，避免管理页被大题库拖垮
+    questions: all.slice(0, 100).map((q) => ({
+      question_id: q.question_id,
+      type: q.type,
+      stem: String(q.stem || '').slice(0, 300),
+      options_json: q.options_json,
+      answer_json: q.answer_json,
+      analysis: q.analysis ? String(q.analysis).slice(0, 300) : null,
+      has_images: !!(q.images_json || q.answer_images_json),
+    })),
+  })
+}
+
+async function handleAdminApi(cfg, request, url, path) {
+  const auth = await requireAdmin(cfg, request)
+  if (auth.error) return auth.error
+  if (path === '/admin/api/users') return await handleAdminUsers(cfg, request, url)
+  if (path === '/admin/api/users/reindex' && request.method.toUpperCase() === 'POST') {
+    try {
+      const body = await readJson(request)
+      const result = await rebuildAdminIndexBatch(cfg, String(body?.start_after || ''))
+      return result instanceof Response ? result : json(result)
+    } catch (e) {
+      return restError(500, String(e?.message || e))
+    }
+  }
+  if (path === '/admin/api/users/index' && request.method.toUpperCase() === 'POST') {
+    try {
+      const body = await readJson(request)
+      const email = String(body?.email || '').trim().toLowerCase()
+      if (!email || !email.includes('@')) return restError(400, '缺少有效邮箱')
+      const { value: row } = await ossGetJson(cfg, await acctKey(email))
+      if (!row?.email) return restError(404, '用户不存在')
+      const { value: indexRaw, etag } = await ossGetJson(cfg, ADMIN_INDEX_KEY)
+      const index = indexRaw && Array.isArray(indexRaw.users) ? indexRaw : { users: [] }
+      if (findAdminEntry(index, row.email)) return json({ ok: true, added: false })
+      index.users.push({
+        email: row.email,
+        id: row.id,
+        created_at: row.created_at || null,
+        disabled: !!row.disabled,
+      })
+      const saved = await saveAdminIndex(cfg, index, etag)
+      if (saved.conflict || saved.tooLarge) return restError(409, '用户索引更新冲突，请重试')
+      return json({ ok: true, added: true })
+    } catch (e) {
+      return restError(500, String(e?.message || e))
+    }
+  }
+  if (path === '/admin/api/banks') return await handleAdminBanks(cfg, request, url)
+  if (path.startsWith('/admin/api/banks/')) {
+    let bankId
+    try {
+      bankId = decodeURIComponent(path.slice('/admin/api/banks/'.length))
+    } catch {
+      return restError(400, 'invalid bank_id')
+    }
+    return await handleAdminBankDetail(cfg, request, url, bankId)
+  }
+  return restError(404, 'no route')
+}
+
+const ADMIN_PAGE_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CampusLink 管理后台</title><style>
+:root{color-scheme:light;--bg:#f5f6f8;--card:#fff;--text:#1f2430;--muted:#667085;--line:#e4e7ec;--accent:#2563eb;--danger:#dc2626;--ok:#16a34a}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Segoe UI",system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}button,input,select,textarea{font-family:inherit;font-size:inherit}
+header{background:#111827;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:1100px;margin:24px auto;padding:0 16px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}
+h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 14px}button,input{font-family:inherit;font-size:inherit}button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}button.secondary{background:#eef2ff;color:#1d4ed8}button.danger{background:var(--danger);color:#fff}button.secondary:hover{background:#e0e7ff}button.danger:hover{background:#b91c1c}button:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+input{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px}table{width:100%;border-collapse:collapse;margin-top:10px}td .row{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}td .row button{padding:5px 10px;font-size:13px;white-space:nowrap;flex:0 0 auto}th,td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left;vertical-align:middle}th{color:var(--muted);font-size:12px}.muted{color:var(--muted)}.ok{color:var(--ok)}.danger:not(button){color:var(--danger)}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.error{color:var(--danger);margin-top:8px}.hidden{display:none}code{background:#f2f4f7;padding:2px 5px;border-radius:4px}</style></head><body>
+<header><h1>CampusLink 管理后台</h1><div class="row"><span id="status" class="muted">未登录</span><button id="logout" class="secondary hidden">退出</button></div></header>
+<main>
+<section id="login"><h2>管理员登录</h2><div class="row"><input id="password" type="password" placeholder="管理员密码" autocomplete="current-password"><button id="loginBtn">登录</button></div><div id="loginError" class="error"></div><p class="muted">密码由部署时注入的哈希校验；浏览器只保存短期管理令牌。</p></section>
+<div id="console" class="hidden">
+<section><h2>用户管理</h2><div class="row"><input id="userQuery" placeholder="搜索邮箱或用户 ID"><button id="userSearch">搜索</button><button id="userRefresh" class="secondary">刷新</button><button id="userReindex" class="secondary">重建索引</button></div><div class="row"><input id="userEmail" placeholder="按邮箱补写单个用户" type="email"><button id="userAdd" class="secondary">补写用户</button></div><table><thead><tr><th>邮箱</th><th>用户 ID</th><th>注册时间</th><th>状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table><div id="userError" class="error"></div></section>
+<section><h2>公共题库</h2><div class="row"><input id="bankQuery" placeholder="搜索题库名称 / 标签"><button id="bankSearch">搜索</button><button id="bankRefresh" class="secondary">刷新</button></div><table><thead><tr><th>题库</th><th>题数</th><th>标签</th><th>分享码</th><th>操作</th></tr></thead><tbody id="banks"></tbody></table><div id="bankError" class="error"></div></section>
+<section id="detail" class="hidden"><div class="row" style="justify-content:space-between"><h2 id="detailTitle">题库详情</h2><button id="detailClose" class="secondary">关闭</button></div><div id="detailMeta" class="muted"></div><table><thead><tr><th>题号</th><th>题型</th><th>题干</th><th>答案</th><th>解析</th></tr></thead><tbody id="detailQuestions"></tbody></table><div id="detailError" class="error"></div></section>
+</div></main><script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem('campuslink_admin_token')||'';
+const apiBase=location.origin+'/admin/api';
+async function api(path,options={}){const r=await fetch(apiBase+'/'+path,{...options,headers:{'content-type':'application/json','authorization':'Bearer '+token,...(options.headers||{})}});const t=await r.text();let d;try{d=t?JSON.parse(t):null}catch{d=t}if(!r.ok)throw new Error(d?.message||('HTTP '+r.status));return d}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function showConsole(){if(!token){$('console').classList.add('hidden');$('login').classList.remove('hidden');$('status').textContent='未登录';$('logout').classList.add('hidden');return}$('console').classList.remove('hidden');$('login').classList.add('hidden');$('status').textContent='已登录';$('logout').classList.remove('hidden')}
+$('loginBtn').onclick=async()=>{$('loginError').textContent='';try{const r=await fetch(apiBase+'/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:$('password').value})});const d=await r.json();if(!r.ok)throw new Error(d.message||'登录失败');token=d.token;sessionStorage.setItem('campuslink_admin_token',token);$('password').value='';showConsole();loadUsers();loadBanks()}catch(e){$('loginError').textContent=e.message}};
+$('logout').onclick=()=>{token='';sessionStorage.removeItem('campuslink_admin_token');showConsole()};
+async function reindexUsers(forceReload){let cursor='',added=0,rounds=0;try{do{const d=await api('users/reindex',{method:'POST',body:JSON.stringify({start_after:cursor})});added+=d.added||0;cursor=d.next_start_after||'';rounds++}while(cursor&&rounds<500)}catch(e){throw new Error('重建索引失败：'+e.message)}if(forceReload&&added)await loadUsers();return added}
+async function loadUsers(){try{$('userError').textContent='';const q=encodeURIComponent($('userQuery').value.trim());const d=await api('users?q='+q);if(!q&&!d.users?.length){const added=await reindexUsers(false);if(added){await loadUsers();return}}$('users').innerHTML=d.users.map(u=>'<tr><td>'+esc(u.email)+'</td><td><code>'+esc(u.id)+'</code></td><td>'+esc(u.created_at||'-')+'</td><td>'+(u.disabled?'<span class="danger">已禁用</span>':'<span class="ok">正常</span>')+'</td><td><div class="row"><button class="'+(u.disabled?'secondary':'danger')+'" data-action="user" data-email="'+esc(u.email)+'" data-value="'+(u.disabled?'enable':'disable')+'">'+(u.disabled?'启用':'禁用')+'</button><button class="danger" data-action="user" data-email="'+esc(u.email)+'" data-value="delete">删除</button></div></td></tr>').join('')||'<tr><td colspan="5" class="muted">暂无用户</td></tr>'}catch(e){$('userError').textContent=e.message}}
+async function loadBanks(){try{$('bankError').textContent='';const q=encodeURIComponent($('bankQuery').value.trim());const d=await api('banks?q='+q);$('banks').innerHTML=d.banks.map(b=>'<tr><td>'+esc(b.name)+(b.hidden?' <span class="danger">[已下架]</span>':'')+'<div class="muted"><code>'+esc(b.bank_id)+'</code></div></td><td>'+esc(b.question_count)+'</td><td>'+esc((b.tags||[]).join('、'))+'</td><td><code>'+esc(b.share_code||'-')+'</code></td><td><div class="row"><button class="secondary" data-action="bank" data-id="'+esc(b.bank_id)+'" data-share="'+esc(b.share_code||'')+'" data-value="detail">详情</button>'+(b.hidden?'<button data-action="bank" data-id="'+esc(b.bank_id)+'" data-share="'+esc(b.share_code||'')+'" data-value="publish">上架</button>':'<button class="secondary" data-action="bank" data-id="'+esc(b.bank_id)+'" data-value="'+((b.tags||[]).includes('推荐')?'unfeature':'feature')+'">'+((b.tags||[]).includes('推荐')?'取消推荐':'推荐')+'</button><button class="danger" data-action="bank" data-id="'+esc(b.bank_id)+'" data-value="unpublish">下架</button>')+'</div></td></tr>').join('')||'<tr><td colspan="5" class="muted">暂无公共题库</td></tr>'}catch(e){$('bankError').textContent=e.message}}
+async function loadDetail(id,share){try{$('detailError').textContent='';$('detail').classList.remove('hidden');$('detailTitle').textContent='题库详情';$('detailQuestions').innerHTML='<tr><td colspan="5" class="muted">加载中…</td></tr>';const d=await api('banks/'+encodeURIComponent(id)+(share?'?share_code='+encodeURIComponent(share):''));$('detailMeta').textContent='题库 ID: '+id+' · 共 '+d.total+' 题 · 预览前 '+d.questions.length+' 题'+(d.questions.some(q=>q.has_images)?' · 部分题目含图片':'');$('detailQuestions').innerHTML=d.questions.map(q=>'<tr><td><code>'+esc(q.question_id)+'</code></td><td>'+esc(q.type)+'</td><td>'+esc(q.stem)+(q.has_images?' <span class="muted">[图]</span>':'')+'</td><td>'+esc(String(q.answer_json||'').slice(0,160))+'</td><td>'+esc(q.analysis||'-')+'</td></tr>').join('')||'<tr><td colspan="5" class="muted">暂无题目</td></tr>'}catch(e){$('detailQuestions').innerHTML='';$('detailError').textContent=e.message}}
+document.addEventListener('click',async e=>{const btn=e.target.closest('button[data-action]');if(!btn)return;const action=btn.dataset.action;if(action==='user'){const email=btn.dataset.email,value=btn.dataset.value;if(value==='delete'){if(!confirm('确定删除账号 '+email+'？\\n\\n该账号会立即失效并从列表移除，用户数据文件保留。'))return}else if(!confirm((value==='disable'?'确定禁用':'确定启用')+' '+email+'？'))return;try{await api('users',{method:'POST',body:JSON.stringify({email,action:value})});await loadUsers()}catch(err){$('userError').textContent=err.message}}else if(action==='bank'){const id=btn.dataset.id,value=btn.dataset.value;if(value==='detail'){await loadDetail(id,btn.dataset.share);return}const label=value==='unpublish'?'下架':value==='publish'?'上架':value==='feature'?'推荐':'取消推荐';if(!confirm('确定'+label+'该题库？'+(value==='unpublish'?'\\n\\n下架后用户端不再显示，可在本页重新上架。':'')))return;try{await api('banks',{method:'POST',body:JSON.stringify({bank_id:id,share_code:btn.dataset.share||undefined,action:value})});await loadBanks()}catch(err){$('bankError').textContent=err.message}}});
+$('detailClose').onclick=()=>$('detail').classList.add('hidden');
+$('userSearch').onclick=loadUsers;$('userRefresh').onclick=loadUsers;
+$('userReindex').onclick=async()=>{try{const added=await reindexUsers(true);$('userError').textContent=added?'已重建 '+added+' 个用户':''}catch(e){$('userError').textContent=e.message}};
+$('userAdd').onclick=async()=>{try{const email=$('userEmail').value.trim();if(!email)throw new Error('请输入邮箱');const d=await api('users/index',{method:'POST',body:JSON.stringify({email})});$('userEmail').value='';$('userError').textContent=d.added?'已补写用户':'该用户已在索引中';await loadUsers()}catch(e){$('userError').textContent=e.message}};
+$('bankSearch').onclick=loadBanks;$('bankRefresh').onclick=loadBanks;
+showConsole();if(token){loadUsers();loadBanks()}
+</script></body></html>`
+
+async function handleAdminPage() {
+  return new Response(ADMIN_PAGE_HTML, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...corsHeaders(),
+    },
+  })
 }
 
 // ======================================================================
@@ -433,6 +932,7 @@ async function handleSignup(cfg, request) {
 
   const { value: existing } = await ossGetJson(cfg, await acctKey(email))
   if (existing) {
+    if (existing.disabled) return authError(403, '账号已被管理员禁用', 'account_disabled')
     const hash = await pbkdf2(password, existing.salt, existing.iter || PBKDF2_ITER)
     if (safeEqual(hash, existing.hash)) return json(await issueSession(cfg, existing))
     return authError(422, 'User already registered', 'user_already_exists')
@@ -449,6 +949,7 @@ async function handleSignup(cfg, request) {
     created_at: new Date().toISOString(),
   }
   await ossPutJson(cfg, await acctKey(email), user)
+  await runCatchingSafe(() => ensureAdminUserIndex(cfg, user))
   return json(await issueSession(cfg, user))
 }
 
@@ -461,10 +962,12 @@ async function handleToken(cfg, request, url) {
     const password = String(body?.password || '')
     const { value: user } = await ossGetJson(cfg, await acctKey(email))
     if (!user) return authError(400, 'Invalid login credentials', 'invalid_grant')
+    if (user.disabled) return authError(403, '账号已被管理员禁用', 'account_disabled')
     const hash = await pbkdf2(password, user.salt, user.iter || PBKDF2_ITER)
     if (!safeEqual(hash, user.hash)) {
       return authError(400, 'Invalid login credentials', 'invalid_grant')
     }
+    await runCatchingSafe(() => ensureAdminUserIndex(cfg, user))
     return json(await issueSession(cfg, user))
   }
 
@@ -473,9 +976,11 @@ async function handleToken(cfg, request, url) {
     if (!payload || !payload.email) return authError(400, 'Invalid Refresh Token', 'invalid_grant')
     const { value: user } = await ossGetJson(cfg, await acctKey(payload.email))
     if (!user) return authError(400, 'Invalid Refresh Token: user gone', 'invalid_grant')
+    if (user.disabled) return authError(403, '账号已被管理员禁用', 'account_disabled')
     if ((payload.tv || 0) !== (user.tv || 0)) {
       return authError(400, 'Invalid Refresh Token: revoked', 'invalid_grant')
     }
+    await runCatchingSafe(() => ensureAdminUserIndex(cfg, user))
     return json(await issueSession(cfg, user))
   }
 
@@ -542,6 +1047,7 @@ async function authUser(cfg, request) {
   if (!payload.email) return { error: restError(401, 'JWT missing email') }
   const { value: user } = await ossGetJson(cfg, await acctKey(payload.email))
   if (!user) return { error: restError(401, 'user_gone: account no longer exists') }
+  if (user.disabled) return { error: restError(403, 'account_disabled: account disabled by admin') }
   if ((payload.tv || 0) !== (user.tv || 0)) {
     return { error: restError(401, 'token_revoked: please sign in again') }
   }
@@ -617,7 +1123,7 @@ async function readPublicCatalog(cfg) {
 async function handlePublicList(cfg, url) {
   const catalog = await readPublicCatalog(cfg)
   const q = String(url.searchParams.get('q') || '').trim().toLowerCase()
-  let banks = Object.values(catalog.banks)
+  let banks = Object.values(catalog.banks).filter((b) => b && !b.hidden)
   if (q) {
     banks = banks.filter((b) => {
       const hay = [b.name, b.description, ...(Array.isArray(b.tags) ? b.tags : [])]
@@ -635,7 +1141,7 @@ async function handlePublicBank(cfg, bankId) {
   if (!isValidId(bankId)) return restError(400, 'invalid bank_id')
   const catalog = await readPublicCatalog(cfg)
   const entry = catalog.banks[bankId]
-  if (!entry || !entry.share_code) return restError(404, 'public bank not found')
+  if (!entry || entry.hidden || !entry.share_code) return restError(404, 'public bank not found')
   const snap = await readShareSnapshot(cfg, String(entry.share_code))
   if (!snap || !snap.bank) return restError(404, 'public bank not found')
   const revoked = snap.share && (snap.share.revoked_at || snap.share.deleted_at)
@@ -699,6 +1205,10 @@ async function handlePublicShare(cfg, request) {
     }
     return json({ ok: true, revoked: true })
   }
+  // 管理员下架的快照只能由管理员重新上架，作者重新分享也不能绕过
+  if (existing && existing.share && existing.share.admin_revoked_at) {
+    return restError(403, 'share revoked by admin')
+  }
 
   const { rows: questions } = await loadTable(cfg, uid, 'quiz_questions')
   const qs = Object.values(questions).filter((q) => String(q.bank_id) === bankId && !q.deleted_at)
@@ -749,10 +1259,25 @@ async function handlePublicPublish(cfg, request) {
     return restError(403, 'catalog entry belongs to another user')
   }
   if (revoke) {
-    if (existing) delete catalog.banks[bankId]
+    // 已被管理员隐藏的题库保持隐藏，作者不能借撤销请求把目录项删掉
+    if (existing && !existing.hidden) delete catalog.banks[bankId]
   } else {
+    // 管理员下架后，作者重新分享/换分享码也不能自行重新上架
+    if (existing && existing.hidden) return restError(403, 'bank hidden by admin')
     const shareCode = body.share_code ? String(body.share_code).toUpperCase() : ''
     if (!isValidId(shareCode)) return restError(400, 'missing or invalid share_code')
+    // 目录项会删除，但分享快照仍在；管理员下架后不能靠旧码重新发布
+    const snap = await readShareSnapshot(cfg, shareCode)
+    if (!snap || !snap.bank || String(snap.bank.bank_id || '') !== bankId) {
+      return restError(400, 'share_code does not belong to bank')
+    }
+    if (String(snap.bank.user_id || '') !== uid) return restError(403, 'share belongs to another user')
+    if (snap.share?.revoked_at || snap.share?.admin_revoked_at || snap.share?.deleted_at) {
+      return restError(403, 'share revoked')
+    }
+    if (snap.share?.expires_at != null && Number(snap.share.expires_at) < Date.now()) {
+      return restError(403, 'share expired')
+    }
     catalog.banks[bankId] = {
       bank_id: bankId,
       uid,
@@ -1410,6 +1935,10 @@ function configOf(env) {
   if (env?.OSS_ENDPOINT) cfg.endpoint = env.OSS_ENDPOINT
   // anon key 也放进 cfg：AI 代理的游客档要拿它比对（原来只在入口用 env 读）
   if (env?.ANON_KEY) cfg.anonKey = env.ANON_KEY
+  // 管理后台密码哈希（部署时注入；本地测试用 env 覆盖）
+  if (env?.ADMIN_PASSWORD_HASH) cfg.adminPasswordHash = env.ADMIN_PASSWORD_HASH
+  if (env?.ADMIN_PASSWORD_SALT) cfg.adminPasswordSalt = env.ADMIN_PASSWORD_SALT
+  if (env?.ADMIN_PASSWORD_ITER) cfg.adminPasswordIter = Number(env.ADMIN_PASSWORD_ITER)
   // AI 代理配置。key 只在这里落进内存，任何路径都不得回显（见 aiCfg/sanitize）。
   if (env?.AI_BASE_URL) cfg.aiBaseUrl = env.AI_BASE_URL
   if (env?.AI_API_KEY) cfg.aiApiKey = env.AI_API_KEY
@@ -1469,9 +1998,13 @@ export default {
     const expectedKey = env?.ANON_KEY || cfg.anonKey
     // /ai/v1/* 放行到各自的鉴权里处理：游客档认的是 X-Anon-Key（或 apikey 兜底），
     // 登录档认 JWT，在这里用 apikey 一刀切会把"只带 JWT 的请求"也挡掉。
-    if (expectedKey && !path.startsWith('/ai/v1/') && !safeEqual(apiKeyOf(request), expectedKey)) {
+    if (expectedKey && !path.startsWith('/ai/v1/') && !path.startsWith('/admin') && !safeEqual(apiKeyOf(request), expectedKey)) {
       return json({ message: 'No API key found in request' }, 401)
     }
+
+    if (path === '/admin' || path === '/admin/') return handleAdminPage()
+    if (path === '/admin/api/login' && method === 'POST') return await handleAdminLogin(cfg, request)
+    if (path.startsWith('/admin/api/')) return await handleAdminApi(cfg, request, url, path)
 
     try {
       if (path === '/auth/v1/signup' && method === 'POST') return await handleSignup(cfg, request)
