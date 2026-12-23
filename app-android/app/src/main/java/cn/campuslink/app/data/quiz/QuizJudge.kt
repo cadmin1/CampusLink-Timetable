@@ -17,11 +17,15 @@ data class JudgeResult(
     val normalizedCorrect: List<String>,
     val message: String,
     val needsSelfRating: Boolean = false,
+    /** 题目没有标准答案：不判对错、不计错题，界面显示「暂无标准答案」 */
+    val noStandardAnswer: Boolean = false,
 ) {
     /** 是否计入错题本：自动判错，或简答自评为半掌握/未掌握 */
     fun isWrong(selfRating: String?): Boolean =
-        correct == false ||
-            (needsSelfRating && selfRating != null && selfRating != QuizAnswer.SELF_CORRECT)
+        !noStandardAnswer && (
+            correct == false ||
+                (needsSelfRating && selfRating != null && selfRating != QuizAnswer.SELF_CORRECT)
+            )
 }
 
 /**
@@ -65,6 +69,26 @@ object QuizJudge {
     }
 
     fun judge(question: QuizQuestionModel, userAnswer: List<String>): JudgeResult {
+        // 没有标准答案的题（例如学习通里未公布答案的作业/考试）：
+        // 留空并统一提示「暂无标准答案」，不判对错、不自动进错题本。
+        //
+        // 只有图片答案的题：简答题仍可对照答案图自评；但选择/判断/填空没有文字答案
+        // 就无法判对错，不能拿空答案去比较（否则永远判错、自动进错题本）。
+        val noTextAnswer = question.answers.none { it.isNotBlank() }
+        if (question.hasNoStandardAnswer || (noTextAnswer && question.type != QuizQuestion.SHORT_ANSWER)) {
+            val normalizedUser = if (question.type == QuizQuestion.BLANK || question.type == QuizQuestion.SHORT_ANSWER) {
+                userAnswer.map { it.trim() }.filter { it.isNotEmpty() }
+            } else {
+                userAnswer.map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+            }
+            return JudgeResult(
+                correct = null,
+                normalizedUser = normalizedUser,
+                normalizedCorrect = emptyList(),
+                message = "暂无标准答案",
+                noStandardAnswer = true,
+            )
+        }
         return when (question.type) {
             QuizQuestion.SINGLE, QuizQuestion.TRUE_FALSE -> {
                 val user = userAnswer.firstOrNull()?.trim().orEmpty()
@@ -150,3 +174,6 @@ object QuizJudge {
     private fun listCorrect(values: List<String>): String =
         values.joinToString("、").ifBlank { "（未设置）" }
 }
+
+/** 题目是否没有标准答案（模型/快照通用） */
+fun List<String>.isNoStandardAnswer(): Boolean = none { it.isNotBlank() }

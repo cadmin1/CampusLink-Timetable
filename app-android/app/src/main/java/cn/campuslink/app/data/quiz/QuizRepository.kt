@@ -307,7 +307,12 @@ class QuizRepository(
         )
     }
 
-    suspend fun createBank(owner: String, name: String, description: String? = null): String {
+    suspend fun createBank(
+        owner: String,
+        name: String,
+        description: String? = null,
+        boundCourseName: String? = null,
+    ): String {
         val now = Instant.now().toEpochMilli()
         val id = newId("QB")
         bankDao.upsert(
@@ -322,9 +327,15 @@ class QuizRepository(
                 createdAt = now,
                 updatedAt = now,
                 syncState = SyncState.PENDING_UPLOAD,
+                boundCourseName = boundCourseName?.trim()?.takeIf { it.isNotEmpty() },
             ),
         )
         return id
+    }
+
+    /** 绑定/解绑自建题库的课程 */
+    suspend fun bindBankCourse(bank: QuizBank, courseName: String?) {
+        updateBank(bank.copy(boundCourseName = courseName?.trim()?.takeIf { it.isNotEmpty() }))
     }
 
     suspend fun updateBank(bank: QuizBank) {
@@ -407,6 +418,7 @@ class QuizRepository(
                 syncState = SyncState.PENDING_UPLOAD,
                 createdAt = existing?.createdAt ?: now,
                 updatedAt = now,
+                sourceKey = existing?.sourceKey,
             ),
         )
         return id
@@ -532,6 +544,7 @@ class QuizRepository(
     ): JudgeResult = db.withTransaction {
         val judge = QuizJudge.judge(question, userAnswer)
         val result = when {
+            judge.noStandardAnswer -> QuizAnswer.RESULT_UNGRADED
             judge.needsSelfRating -> {
                 when (selfRating) {
                     QuizAnswer.SELF_CORRECT -> QuizAnswer.RESULT_CORRECT
@@ -1032,6 +1045,9 @@ class QuizRepository(
                             updatedAt = parseTime(r.updatedAt),
                             syncState = SyncState.SYNCED,
                             deletedAt = null,
+                            boundCourseName = r.boundCourseName,
+                            sourceKey = r.sourceKey,
+                            sourceUrl = r.sourceUrl,
                         ),
                     )
                     pulled++
@@ -1072,6 +1088,7 @@ class QuizRepository(
                             updatedAt = parseTime(r.updatedAt),
                             syncState = SyncState.SYNCED,
                             deletedAt = null,
+                            sourceKey = r.sourceKey,
                         ),
                     )
                     pulled++
@@ -1312,11 +1329,13 @@ class QuizRepository(
                     put("visibility", b.visibility)
                     put("source_share_id", b.sourceShareId)
                     put("source_author_id", b.sourceAuthorId)
+                    put("bound_course_name", b.boundCourseName)
+                    put("source_key", b.sourceKey)
+                    put("source_url", b.sourceUrl)
                     put("deleted_at", b.deletedAt?.let { Instant.ofEpochMilli(it).toString() })
                 }
             },
         ) { id -> bankDao.markSynced(id) }
-
         // 题目
         val questions = questionDao.pendingUpload(userId)
         upload(
@@ -1337,6 +1356,7 @@ class QuizRepository(
                     put("difficulty", q.difficulty)
                     put("source", q.source)
                     put("source_hash", q.sourceHash)
+                    put("source_key", q.sourceKey)
                     put("created_at", q.createdAt)
                     put("deleted_at", q.deletedAt?.let { Instant.ofEpochMilli(it).toString() })
                 }

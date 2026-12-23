@@ -74,6 +74,34 @@ data class PublicBankPreview(
     val alreadyImported: Boolean = false,
 )
 
+data class ChaoxingGenerateUiState(
+    val running: Boolean = false,
+    val stage: cn.campuslink.app.data.quiz.GenerateStage = cn.campuslink.app.data.quiz.GenerateStage.FETCH,
+    val message: String = "",
+    val current: Int = 0,
+    val total: Int = 0,
+    val taskIndex: Int = 1,
+    val taskTotal: Int = 1,
+    /** 当前正在处理的作业/考试标题 */
+    val taskTitle: String = "",
+    /** 批次里已完成的结果 */
+    val results: List<cn.campuslink.app.data.quiz.GenerateResult> = emptyList(),
+    val errors: List<String> = emptyList(),
+    val finished: Boolean = false,
+    /** 生成结束后的提示（含登录过期） */
+    val needLogin: Boolean = false,
+) {
+    val fraction: Float
+        get() = if (total <= 0) 0f else (current.toFloat() / total).coerceIn(0f, 1f)
+    val overallFraction: Float
+        get() {
+            val tt = taskTotal.coerceAtLeast(1)
+            val perTask = if (total > 0) fraction else if (finished) 1f else 0f
+            val base = (taskIndex - 1).coerceIn(0, tt)
+            return ((base + perTask) / tt).coerceIn(0f, 1f)
+        }
+}
+
 data class QuizUiState(
     val owner: String = QuizBank.LOCAL_OWNER,
     val loggedIn: Boolean = false,
@@ -119,6 +147,14 @@ data class QuizUiState(
     val shareSuccess: String? = null,
     val toast: String? = null,
     val busy: Boolean = false,
+    /** 学习通作业/考试自动生成题库：选择项与进度 */
+    val generateCandidates: List<cn.campuslink.app.data.local.ChaoxingTask> = emptyList(),
+    val generateSelected: Set<String> = emptySet(),
+    /** 生成页当前课程筛选（"" = 全部课程） */
+    val generateCourseFilter: String = "",
+    val generate: ChaoxingGenerateUiState = ChaoxingGenerateUiState(),
+    /** 课程绑定候选（课表课程 + 学习通课程） */
+    val courseOptions: List<String> = emptyList(),
 )
 
 enum class QuizImportStage { IDLE, PREVIEW, DONE }
@@ -133,16 +169,84 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
 
     private val repo = app.quizRepository
     private val session = app.sessionStore
+    private val generator = cn.campuslink.app.data.quiz.ChaoxingBankGenerator(
+        db = app.database,
+        repo = repo,
+        client = cn.campuslink.app.data.chaoxing.ChaoxingClient(cookie = { session.chaoxingCookie() }),
+    )
+    private var generateJob: kotlinx.coroutines.Job? = null
+
+    /** 生成期间暂存进度，节流写入 StateFlow（大批量配图下载时避免每张图都重组界面） */
+    @Volatile private var pendingProgress: cn.campuslink.app.data.quiz.GenerateProgress? = null
+    private var progressFlushJob: kotlinx.coroutines.Job? = null
+
+    private fun publishProgress(p: cn.campuslink.app.data.quiz.GenerateProgress, task: cn.campuslink.app.data.local.ChaoxingTask) {
+        pendingProgress = p
+        if (progressFlushJob?.isActive == true) return
+        progressFlushJob = viewModelScope.launch {
+            while (true) {
+                val latest = pendingProgress ?: break
+                pendingProgress = null
+                _state.update { s ->
+                    s.copy(
+                        generate = s.generate.copy(
+                            stage = latest.stage,
+                            message = latest.message,
+                            current = latest.current,
+                            total = latest.total,
+                            taskIndex = latest.taskIndex,
+                            taskTotal = latest.taskTotal,
+                            taskTitle = task.title,
+                        ),
+                    )
+                }
+                kotlinx.coroutines.delay(80)
+                if (pendingProgress == null) break
+            }
+        }
+    }
+
+    /** 结束进度节流：清掉未发出的进度，避免覆盖最终状态文案 */
+    private fun stopProgressFlush() {
+        pendingProgress = null
+        progressFlushJob?.cancel()
+        progressFlushJob = null
+    }
 
     private val _state = MutableStateFlow(QuizUiState())
     val state: StateFlow<QuizUiState> = _state.asStateFlow()
 
     init {
         observeOwner()
+        observeCourseOptions()
         viewModelScope.launch {
             migrateLegacyPractice()
             _state.update { it.copy(resumablePractice = session.quizPracticeMap().isNotEmpty()) }
             refreshPracticeProgress()
+        }
+    }
+
+    /** 课程绑定候选：当前学期课表课程 + 学习通课程，去重排序 */
+    private fun observeCourseOptions() {
+        viewModelScope.launch {
+            runCatching {
+                val termId = app.database.termDao().current()?.termId
+                val timetable = if (termId != null) {
+                    app.database.timetableDao().byTerm(termId).map { it.courseName }
+                } else {
+                    app.database.termDao().all().flatMap { term ->
+                        app.database.timetableDao().byTerm(term.termId).map { it.courseName }
+                    }
+                }
+                val chaoxing = app.database.chaoxingDao().courses().map { it.title }
+                (timetable + chaoxing)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .sorted()
+            }.onSuccess { list ->
+                _state.update { it.copy(courseOptions = list) }
+            }
         }
     }
 
@@ -471,26 +575,291 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
     // 题库
     // ------------------------------------------------------------------
 
-    fun createBank(name: String, description: String? = null) {
+    fun createBank(name: String, description: String? = null, boundCourseName: String? = null) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
             toast("请输入题库名称")
             return
         }
         viewModelScope.launch {
-            repo.createBank(_state.value.owner, trimmed, description)
+            repo.createBank(_state.value.owner, trimmed, description, boundCourseName)
             toast("已创建题库「$trimmed」")
             scheduleAutoSync()
         }
     }
 
-    fun renameBank(bank: QuizBank, name: String, description: String?) {
+    fun renameBank(bank: QuizBank, name: String, description: String?, boundCourseName: String? = bank.boundCourseName) {
         if (name.isBlank()) return
         viewModelScope.launch {
-            repo.updateBank(bank.copy(name = name.trim(), description = description?.trim()?.takeIf { it.isNotEmpty() }))
+            repo.updateBank(
+                bank.copy(
+                    name = name.trim(),
+                    description = description?.trim()?.takeIf { it.isNotEmpty() },
+                    boundCourseName = boundCourseName?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
             toast("已保存")
             scheduleAutoSync()
         }
+    }
+
+    /** 单独修改题库绑定的课程（题库卡片上的「绑定课程」） */
+    fun bindBankCourse(bank: QuizBank, courseName: String?) {
+        viewModelScope.launch {
+            repo.bindBankCourse(bank, courseName)
+            toast(if (courseName.isNullOrBlank()) "已取消课程绑定" else "已绑定课程「$courseName」")
+            scheduleAutoSync()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 学习通作业/考试 → 自动生成题库（本地进行，不依赖云端）
+    // ------------------------------------------------------------------
+
+    /** 打开生成页：从本机已缓存的学习通作业/考试里取候选列表 */
+    fun openChaoxingGenerate() {
+        viewModelScope.launch {
+            val tasks = withContext(Dispatchers.IO) { app.database.chaoxingDao().all() }
+            // 有详情链接的排前面；同课程内按截止时间/标题排序
+            val sorted = tasks.filter { !it.detailUrl.isNullOrBlank() }
+                .sortedWith(compareBy({ it.courseName }, { it.pending == false }, { it.deadline ?: "9999" }, { it.title }))
+            // 默认全选：有详情链接的任务
+            // 正在生成/同步更新时只刷新候选列表，不能把进度或刚刚完成的同步结果清掉；
+            // 「从刷题首页进入」的清理由 resetGenerateState() 在跳转前完成，
+            // 「从待办直达」与「同步更新」会在开始前自行重置生成状态。
+            _state.update { st ->
+                if (st.generate.running || generateJob?.isActive == true) {
+                    st.copy(generateCandidates = sorted)
+                } else {
+                    st.copy(
+                        generateCandidates = sorted,
+                        generateSelected = sorted.map { t -> t.taskId }.toSet(),
+                        generateCourseFilter = "",
+                    )
+                }
+            }
+        }
+    }
+
+    /** 生成页按课程筛选：只显示该课程的作业/考试 */
+    fun setGenerateCourseFilter(course: String) {
+        _state.update { it.copy(generateCourseFilter = course) }
+    }
+
+    /** 勾选/取消某门课程下的全部作业/考试 */
+    fun toggleGenerateCourseSelection(course: String, selected: Boolean) {
+        _state.update { st ->
+            val ids = st.generateCandidates.filter { it.courseName == course }.map { it.taskId }
+            st.copy(generateSelected = if (selected) st.generateSelected + ids else st.generateSelected - ids)
+        }
+    }
+
+    fun toggleGenerateCandidate(taskId: String) {
+        _state.update { st ->
+            val next = if (taskId in st.generateSelected) st.generateSelected - taskId else st.generateSelected + taskId
+            st.copy(generateSelected = next)
+        }
+    }
+
+    fun selectAllGenerateCandidates(selected: Boolean) {
+        _state.update { st ->
+            st.copy(generateSelected = if (selected) st.generateCandidates.map { it.taskId }.toSet() else emptySet())
+        }
+    }
+
+    /**
+     * 开始生成：逐条抓取并增量写入本地题库。
+     * 进度通过 [QuizUiState.generate] 暴露给界面进度条；可随时 [cancelGenerate]。
+     */
+    fun startGenerate() {
+        val st = _state.value
+        val selected = st.generateCandidates.filter { it.taskId in st.generateSelected }
+        if (selected.isEmpty()) {
+            toast("请先选择要生成题库的作业或考试")
+            return
+        }
+        if (generateJob?.isActive == true) return
+        val owner = st.owner
+        _state.update {
+            it.copy(
+                generate = ChaoxingGenerateUiState(
+                    running = true,
+                    stage = cn.campuslink.app.data.quiz.GenerateStage.FETCH,
+                    message = "准备中…",
+                    taskIndex = 1,
+                    taskTotal = selected.size,
+                    taskTitle = selected.first().title,
+                ),
+            )
+        }
+        val job = viewModelScope.launch {
+            val results = mutableListOf<cn.campuslink.app.data.quiz.GenerateResult>()
+            val errors = mutableListOf<String>()
+            var needLogin = false
+            selected.forEachIndexed { index, task ->
+                val idx = index + 1
+                if (needLogin) {
+                    errors += "「${task.title}」：学习通登录已过期，已跳过"
+                    return@forEachIndexed
+                }
+                _state.update { s ->
+                    s.copy(generate = s.generate.copy(taskIndex = idx, taskTitle = task.title, current = 0, total = 0))
+                }
+                val result = generator.generate(
+                    owner = owner,
+                    task = task,
+                    taskIndex = idx,
+                    taskTotal = selected.size,
+                ) { p ->
+                    publishProgress(p, task)
+                }
+                result.onSuccess { r ->
+                    results += r
+                    _state.update { s -> s.copy(generate = s.generate.copy(results = results.toList())) }
+                }.onFailure { e ->
+                    val expired = (e as? cn.campuslink.app.data.chaoxing.ChaoxingException)?.expired == true
+                    if (expired) needLogin = true
+                    val msg = "「${task.title}」：${e.message ?: "生成失败"}"
+                    errors += msg
+                    _state.update { s -> s.copy(generate = s.generate.copy(errors = errors.toList())) }
+                }
+            }
+            stopProgressFlush()
+            _state.update { s ->
+                s.copy(
+                    generate = s.generate.copy(
+                        running = false,
+                        finished = true,
+                        stage = cn.campuslink.app.data.quiz.GenerateStage.DONE,
+                        message = "完成：成功 ${results.size} 个，失败 ${errors.size} 个",
+                        needLogin = needLogin,
+                    ),
+                )
+            }
+            if (results.isNotEmpty()) {
+                toast("已生成 ${results.sumOf { it.inserted + it.updated }} 题（新增 ${results.sumOf { it.inserted }} · 更新 ${results.sumOf { it.updated }}）")
+                refreshCounts(owner)
+                scheduleAutoSync()
+            } else if (errors.isNotEmpty()) {
+                toast(errors.first())
+            }
+        }
+        generateJob = job
+    }
+
+    /** 取消生成：已写入的题库保留，未完成的任务停止 */
+    fun cancelGenerate() {
+        generateJob?.cancel()
+        generateJob = null
+        stopProgressFlush()
+        _state.update { s ->
+            s.copy(
+                generate = s.generate.copy(
+                    running = false,
+                    finished = true,
+                    message = "已取消生成",
+                ),
+            )
+        }
+    }
+
+    /**
+     * 从学习通某条任务直接生成题库（待办页详情里的「生成题库」按钮）。
+     * 生成页会自动定位到该任务并开始。
+     */
+    fun requestGenerateFor(task: cn.campuslink.app.data.local.ChaoxingTask) {
+        pendingGenerateTaskId = task.taskId
+    }
+
+    private var pendingGenerateTaskId: String? = null
+
+    /** 生成页打开时调用：若从待办页指定了任务，则只选中该任务并立即开始 */
+    fun consumePendingGenerate(): Boolean {
+        val taskId = pendingGenerateTaskId ?: return false
+        pendingGenerateTaskId = null
+        val st = _state.value
+        if (st.generateCandidates.none { it.taskId == taskId }) return false
+        // 清掉上次留下的课程筛选，保证从待办直达的这条任务在完成后仍然可见
+        _state.update { it.copy(generateSelected = setOf(taskId), generateCourseFilter = "") }
+        startGenerate()
+        return true
+    }
+
+    /** 重新打开生成页时清空上次结果 */
+    fun resetGenerateState() {
+        pendingGenerateTaskId = null
+        if (_state.value.generate.running) return
+        _state.update { it.copy(generate = ChaoxingGenerateUiState()) }
+    }
+
+    /**
+     * 对学习通自动生成的题库执行「同步更新」：重新抓取来源页面并增量合并。
+     */
+    fun regenerateBank(bank: QuizBank) {
+        if (_state.value.generate.running) {
+            toast("正在生成中，请稍候")
+            return
+        }
+        val owner = _state.value.owner
+        _state.update {
+            it.copy(
+                generate = ChaoxingGenerateUiState(
+                    running = true,
+                    stage = cn.campuslink.app.data.quiz.GenerateStage.FETCH,
+                    message = "正在读取「${bank.name}」…",
+                    taskIndex = 1,
+                    taskTotal = 1,
+                    taskTitle = bank.name,
+                ),
+            )
+        }
+        val job = viewModelScope.launch {
+            val result = generator.regenerate(owner, bank) { p ->
+                _state.update { s ->
+                    s.copy(
+                        generate = s.generate.copy(
+                            stage = p.stage,
+                            message = p.message,
+                            current = p.current,
+                            total = p.total,
+                        ),
+                    )
+                }
+            }
+            stopProgressFlush()
+            result.onSuccess { r ->
+                _state.update { s ->
+                    s.copy(
+                        generate = s.generate.copy(
+                            running = false,
+                            finished = true,
+                            stage = cn.campuslink.app.data.quiz.GenerateStage.DONE,
+                            message = "已同步：新增 ${r.inserted} · 更新 ${r.updated} · 未变 ${r.unchanged} · 移除 ${r.removed}",
+                            results = listOf(r),
+                        ),
+                    )
+                }
+                toast("已同步更新「${r.bankName}」：新增 ${r.inserted} 题，更新 ${r.updated} 题")
+                refreshCounts(owner)
+                scheduleAutoSync()
+            }.onFailure { e ->
+                stopProgressFlush()
+                val expired = (e as? cn.campuslink.app.data.chaoxing.ChaoxingException)?.expired == true
+                _state.update { s ->
+                    s.copy(
+                        generate = s.generate.copy(
+                            running = false,
+                            finished = true,
+                            message = e.message ?: "同步失败",
+                            errors = listOf(e.message ?: "同步失败"),
+                            needLogin = expired,
+                        ),
+                    )
+                }
+                toast(e.message ?: "同步失败")
+            }
+        }
+        generateJob = job
     }
 
     fun deleteBank(bank: QuizBank) {
@@ -839,7 +1208,49 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
         val p = _state.value.practice ?: return
         val q = p.current ?: return
         if (p.judged != null || p.submitting || p.skipped) return
-
+        // 没有标准答案（且没有参考答案图）的题：只作答不判对错、不计入正确率与错题本。
+        // 直接从本地得到 noStandardAnswer 结果，不依赖后端/云端也能稳定走对分支。
+        if (q.hasNoStandardAnswer) {
+            val userAnswer: List<String> = when (q.type) {
+                QuizQuestion.BLANK, QuizQuestion.SHORT_ANSWER -> listOf(p.textAnswer.trim()).filter { it.isNotEmpty() }
+                else -> p.selected.toList()
+            }
+            if (q.type != QuizQuestion.SHORT_ANSWER && userAnswer.all { it.isBlank() }) {
+                toast("请先选择或填写答案")
+                return
+            }
+            // 先上锁再落库：与普通分支一致，连点提交/点选不会重复写两条作答
+            _state.update { st ->
+                st.copy(practice = st.practice?.copy(submitting = true))
+            }
+            val judge = cn.campuslink.app.data.quiz.QuizJudge.judge(q, userAnswer)
+            viewModelScope.launch {
+                runCatching {
+                    repo.recordAnswer(
+                        owner = _state.value.owner,
+                        sessionId = p.sessionId,
+                        question = q,
+                        userAnswer = userAnswer,
+                        selfRating = null,
+                        askedAt = p.askedAt,
+                        answeredAt = System.currentTimeMillis(),
+                    )
+                }
+                _state.update { st ->
+                    val cur = st.practice ?: return@update st
+                    st.copy(
+                        practice = cur.copy(
+                            judged = judge,
+                            submitting = false,
+                            selfRating = null,
+                        ),
+                    )
+                }
+                scheduleAutoSync()
+                persistPractice()
+            }
+            return
+        }
         val userAnswer: List<String> = when (q.type) {
             QuizQuestion.BLANK -> {
                 val multiBlank = q.answers.size > 1 || q.answers.any { it.contains("||") }
@@ -870,7 +1281,7 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                 askedAt = p.askedAt,
                 answeredAt = System.currentTimeMillis(),
             )
-            val scored = !judge.needsSelfRating
+            val scored = !judge.needsSelfRating && !judge.noStandardAnswer
             _state.update { st ->
                 val cur = st.practice ?: return@update st
                 val prev = st.copy(
@@ -887,6 +1298,12 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                     prev.copy(
                         todayAnswered = st.todayAnswered + 1,
                         todayCorrect = st.todayCorrect + if (judge.correct == true) 1 else 0,
+                    )
+                } else if (judge.noStandardAnswer) {
+                    // 暂无标准答案：作答不计入正确率，也不进错题本
+                    prev.copy(
+                        todayAnswered = st.todayAnswered,
+                        todayCorrect = st.todayCorrect,
                     )
                 } else {
                     prev
@@ -1301,6 +1718,12 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
             refreshStats(userId)
             refreshCounts(_state.value.owner)
         }
+    }
+
+    override fun onCleared() {
+        generateJob?.cancel()
+        stopProgressFlush()
+        super.onCleared()
     }
 
     companion object {

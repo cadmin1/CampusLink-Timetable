@@ -1,0 +1,9 @@
+# 复制为 local.properties 并填入你自己的值（local.properties 不进 Git）
+#
+# Supabase 项目地址：控制台 → Project Settings → API → Project URL
+SUPABASE_URL=https://your-project-ref.supabase.co
+
+# anon public key：同一页面。这是**设计上可公开**的客户端密钥，
+# 数据隔离靠数据库的 RLS 策略（user_id = auth.uid()），不靠这把钥匙保密。
+# 永远不要把 service_role key 填在这里 —— 那把会绕过 RLS。
+SUPABASE_ANON_KEY=your-anon-key-here

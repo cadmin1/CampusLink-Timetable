@@ -125,9 +125,9 @@ SUPABASE_ANON_KEY=<不变>
 
 ```bash
 cd app-android
-JAVA_HOME="D:\data\nixianggongju\jdk\jdk-17.0.20.1+1" \
-ANDROID_HOME="D:\data\nixianggongju\android-sdk" \
-/d/data/nixianggongju/gradle/gradle-8.9/bin/gradle.bat --no-daemon :app:assembleRelease
+JAVA_HOME="<JDK17_HOME>" \
+ANDROID_HOME="<ANDROID_SDK>" \
+gradle --no-daemon :app:assembleRelease
 ```
 
 产物 `app/build/outputs/apk/release/app-release.apk`，复制到 `dist/` 即可。

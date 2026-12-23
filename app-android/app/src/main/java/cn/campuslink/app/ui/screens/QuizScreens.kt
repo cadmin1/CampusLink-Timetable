@@ -94,6 +94,7 @@ fun QuizHomeScreen(
     onOpenStudy: (String) -> Unit,
     onResumePractice: () -> Unit,
     onStartPractice: (String, String) -> Unit,
+    onOpenChaoxingGenerate: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var createDialog by remember { mutableStateOf(false) }
@@ -102,6 +103,16 @@ fun QuizHomeScreen(
     var deleteBank by remember { mutableStateOf<QuizBank?>(null) }
     var resetBank by remember { mutableStateOf<QuizBank?>(null) }
     var showFormatDialog by remember { mutableStateOf(false) }
+    var bankCourseFilter by remember { mutableStateOf("") }
+    // 我的题库按绑定课程分组（学习通生成的题库已自动绑定来源课程）
+    val bankCourseGroups = remember(state.banks) {
+        state.banks
+            .groupBy { it.boundCourseName?.takeIf { c -> c.isNotBlank() } ?: "未绑定课程" }
+            .toList()
+    }
+    val visibleBankGroups = remember(bankCourseGroups, bankCourseFilter) {
+        if (bankCourseFilter.isBlank()) bankCourseGroups else bankCourseGroups.filter { it.first == bankCourseFilter }
+    }
 
     Column(modifier.fillMaxSize().background(AppColor.page())) {
         AppPageHeader(
@@ -249,6 +260,39 @@ fun QuizHomeScreen(
                 }
             }
 
+            // 学习通自动生成：从作业/考试抓题，本地生成题库，支持增量同步
+            Spacer(Modifier.height(Tok.Space.sm))
+            AppCard(
+                Modifier.fillMaxWidth().pressableClick(onClick = onOpenChaoxingGenerate),
+                contentPadding = Tok.Space.sm,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = AppColor.accent(),
+                        modifier = Modifier.width(16.dp),
+                    )
+                    Spacer(Modifier.width(Tok.Space.xs))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "从学习通作业/考试生成题库",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.primary(),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "本地抓取 · 不依赖云端 · 重复同步不重复加题",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.secondary(),
+                            maxLines = 1,
+                        )
+                    }
+                    Text("去生成 ›", style = Tok.TypeScale.caption, color = AppColor.accent())
+                }
+            }
+
             // 我的题库
             SectionHeader(
                 title = "我的题库",
@@ -264,26 +308,74 @@ fun QuizHomeScreen(
                     kind = CalloutKind.Info,
                 )
             } else {
-                state.banks.forEach { bank ->
-                    MyBankCard(
-                        bank = bank,
-                        count = state.questionCounts[bank.bankId] ?: 0,
-                        progress = state.practiceProgress[bank.bankId],
-                        onStart = { onStartPractice(bank.bankId, QuizSession.MODE_SEQUENTIAL) },
-                        onStudy = { onOpenStudy(bank.bankId) },
-                        onRandom = { onStartPractice(bank.bankId, QuizSession.MODE_RANDOM) },
-                        onImport = { onOpenImport(bank.bankId) },
-                        onShare = {
-                            vm.shareBank(bank.bankId)
-                            shareDialog = true
-                        },
-                        onPublish = { vm.publishBank(bank.bankId) },
-                        onUnpublish = { vm.unpublishBank(bank.bankId) },
-                        onResetProgress = { resetBank = bank },
-                        onDelete = { deleteBank = bank },
-                        onView = { onOpenBank(bank.bankId) },
-                        onRename = { renameBank = bank },
-                    )
+                // 按绑定课程筛选：学习通自动生成题库按课程归档，便于查找
+                if (bankCourseGroups.size > 1) {
+                    Spacer(Modifier.height(Tok.Space.xs))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+                        verticalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+                    ) {
+                        AppChip(
+                            text = "全部课程（${state.banks.size}）",
+                            selected = bankCourseFilter.isBlank(),
+                            onClick = { bankCourseFilter = "" },
+                        )
+                        bankCourseGroups.forEach { (course, list) ->
+                            AppChip(
+                                text = "$course（${list.size}）",
+                                selected = bankCourseFilter == course,
+                                onClick = { bankCourseFilter = course },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Tok.Space.sm))
+                }
+                visibleBankGroups.forEach { (course, banks) ->
+                    if (bankCourseGroups.size > 1) {
+                        Text(
+                            course,
+                            style = Tok.TypeScale.callout,
+                            color = AppText.primary(),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(Tok.Space.xs))
+                    }
+                    banks.forEach { bank ->
+                        MyBankCard(
+                            bank = bank,
+                            count = state.questionCounts[bank.bankId] ?: 0,
+                            progress = state.practiceProgress[bank.bankId],
+                            onStart = { onStartPractice(bank.bankId, QuizSession.MODE_SEQUENTIAL) },
+                            onStudy = { onOpenStudy(bank.bankId) },
+                            onRandom = { onStartPractice(bank.bankId, QuizSession.MODE_RANDOM) },
+                            onImport = { onOpenImport(bank.bankId) },
+                            onShare = {
+                                vm.shareBank(bank.bankId)
+                                shareDialog = true
+                            },
+                            onPublish = { vm.publishBank(bank.bankId) },
+                            onUnpublish = { vm.unpublishBank(bank.bankId) },
+                            onResetProgress = { resetBank = bank },
+                            onDelete = { deleteBank = bank },
+                            onView = { onOpenBank(bank.bankId) },
+                            onRename = { renameBank = bank },
+                            onRegenerate = {
+                                // 同步更新也在生成页展示进度与结果，避免点完没有任何反馈
+                                vm.regenerateBank(bank)
+                                onOpenChaoxingGenerate()
+                            },
+                            onBindCourse = { newCourse ->
+                                vm.bindBankCourse(bank, newCourse)
+                                if (bankCourseFilter.isNotBlank() && bankCourseFilter != (newCourse ?: "未绑定课程")) {
+                                    bankCourseFilter = ""
+                                }
+                            },
+                            courseOptions = state.courseOptions,
+                        )
+                    }
+                    Spacer(Modifier.height(Tok.Space.sm))
                 }
             }
 
@@ -324,9 +416,10 @@ fun QuizHomeScreen(
 
     if (createDialog) {
         CreateBankDialog(
+            courseOptions = state.courseOptions,
             onDismiss = { createDialog = false },
-            onConfirm = { name, desc ->
-                vm.createBank(name, desc)
+            onConfirm = { name, desc, course ->
+                vm.createBank(name, desc, course)
                 createDialog = false
             },
         )
@@ -335,9 +428,11 @@ fun QuizHomeScreen(
         CreateBankDialog(
             initialName = bank.name,
             initialDesc = bank.description.orEmpty(),
+            initialCourse = bank.boundCourseName.orEmpty(),
+            courseOptions = state.courseOptions,
             onDismiss = { renameBank = null },
-            onConfirm = { name, desc ->
-                vm.renameBank(bank, name, desc)
+            onConfirm = { name, desc, course ->
+                vm.renameBank(bank, name, desc, course)
                 renameBank = null
             },
         )
@@ -638,9 +733,9 @@ private fun PublicBankPreviewDialog(
                                     )
                                 }
                                 Text(
-                                    "答案：${q.answers.joinToString(" / ").ifBlank { "（简答自评）" }}",
+                                    "答案：${q.answers.joinToString(" / ").ifBlank { "暂无标准答案" }}",
                                     style = Tok.TypeScale.caption,
-                                    color = AppText.secondary(),
+                                    color = if (q.answers.none { it.isNotBlank() }) AppColor.warning() else AppText.secondary(),
                                 )
                             }
                         }
@@ -742,7 +837,11 @@ private fun MyBankCard(
     onDelete: () -> Unit,
     onView: () -> Unit,
     onRename: () -> Unit,
+    onRegenerate: () -> Unit = {},
+    onBindCourse: (String?) -> Unit = {},
+    courseOptions: List<String> = emptyList(),
 ) {
+    var bindDialog by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = Tok.Space.xs)) {
         AppCard(contentPadding = Tok.Space.md) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -761,6 +860,15 @@ private fun MyBankCard(
                         style = Tok.TypeScale.caption,
                         color = AppText.secondary(),
                     )
+                    bank.boundCourseName?.takeIf { it.isNotBlank() }?.let { course ->
+                        Text(
+                            "绑定课程：$course",
+                            style = Tok.TypeScale.caption,
+                            color = AppColor.accent(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Box(Modifier.pressableClick(onClick = onView)) {
                     Text("查看 ›", style = Tok.TypeScale.caption, color = AppColor.accent())
@@ -779,6 +887,10 @@ private fun MyBankCard(
                 }
                 AppChip("导入", onClick = onImport)
                 AppChip("分享", onClick = onShare)
+                if (!bank.sourceKey.isNullOrBlank()) {
+                    AppChip("同步更新", onClick = onRegenerate)
+                }
+                AppChip("绑定课程", onClick = { bindDialog = true })
                 if (bank.ownerUserId != QuizBank.LOCAL_OWNER) {
                     if (bank.visibility == QuizBank.PUBLIC) {
                         AppChip("下架", onClick = onUnpublish)
@@ -788,6 +900,81 @@ private fun MyBankCard(
                 }
                 AppChip("编辑", onClick = onRename)
                 AppChip("删除", color = AppColor.danger(), onClick = onDelete)
+            }
+        }
+    }
+    if (bindDialog) {
+        CourseBindDialog(
+            current = bank.boundCourseName,
+            options = courseOptions,
+            onDismiss = { bindDialog = false },
+            onConfirm = { course ->
+                onBindCourse(course)
+                bindDialog = false
+            },
+        )
+    }
+}
+
+/** 绑定/解绑课程：从已有课程里选，也可以手动输入课程名 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CourseBindDialog(
+    current: String?,
+    options: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit,
+) {
+    var custom by remember { mutableStateOf(current.orEmpty()) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        AppCard {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("绑定课程", style = Tok.TypeScale.title, color = AppText.primary())
+                Spacer(Modifier.height(Tok.Space.xs))
+                Text(
+                    "绑定后题库会显示所属课程；学习通自动生成的题库会自动绑定来源课程。",
+                    style = Tok.TypeScale.caption,
+                    color = AppText.secondary(),
+                )
+                Spacer(Modifier.height(Tok.Space.sm))
+                if (options.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+                        verticalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+                    ) {
+                        options.forEach { course ->
+                            AppChip(
+                                text = course,
+                                selected = custom.trim() == course,
+                                onClick = { custom = course },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Tok.Space.sm))
+                }
+                AppField(
+                    value = custom,
+                    onValueChange = { custom = it },
+                    label = "课程名称",
+                    placeholder = "例如：数据结构",
+                )
+                Spacer(Modifier.height(Tok.Space.lg))
+                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), modifier = Modifier.fillMaxWidth()) {
+                    if (!current.isNullOrBlank()) {
+                        AppButton(
+                            "取消绑定",
+                            onClick = { onConfirm(null) },
+                            kind = AppButtonKind.Text,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    AppButton("取消", onClick = onDismiss, kind = AppButtonKind.Text, modifier = Modifier.weight(1f))
+                    AppButton(
+                        "保存",
+                        onClick = { onConfirm(custom.trim().takeIf { it.isNotEmpty() }) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -894,18 +1081,22 @@ private fun bankVisibilityLabel(v: String): String = when (v) {
     else -> "私有"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateBankDialog(
     initialName: String = "",
     initialDesc: String = "",
+    initialCourse: String = "",
+    courseOptions: List<String> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (String, String?) -> Unit,
+    onConfirm: (String, String?, String?) -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
     var desc by remember { mutableStateOf(initialDesc) }
+    var course by remember { mutableStateOf(initialCourse) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         AppCard {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     if (initialName.isBlank()) "新建题库" else "编辑题库",
                     style = Tok.TypeScale.title,
@@ -915,10 +1106,42 @@ private fun CreateBankDialog(
                 AppField(value = name, onValueChange = { name = it }, label = "题库名称", placeholder = "例如：数据结构期末")
                 Spacer(Modifier.height(Tok.Space.md))
                 AppField(value = desc, onValueChange = { desc = it }, label = "说明（可选）", singleLine = false)
+                Spacer(Modifier.height(Tok.Space.md))
+                AppField(
+                    value = course,
+                    onValueChange = { course = it },
+                    label = "绑定课程（可选）",
+                    placeholder = "例如：数据结构",
+                )
+                if (courseOptions.isNotEmpty()) {
+                    Spacer(Modifier.height(Tok.Space.xs))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+                        verticalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+                    ) {
+                        courseOptions.take(12).forEach { option ->
+                            AppChip(
+                                text = option,
+                                selected = course.trim() == option,
+                                onClick = { course = if (course.trim() == option) "" else option },
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(Tok.Space.lg))
                 Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), modifier = Modifier.fillMaxWidth()) {
                     AppButton("取消", onClick = onDismiss, kind = AppButtonKind.Text, modifier = Modifier.weight(1f))
-                    AppButton("保存", onClick = { onConfirm(name, desc.ifBlank { null }) }, modifier = Modifier.weight(1f))
+                    AppButton(
+                        "保存",
+                        onClick = {
+                            onConfirm(
+                                name,
+                                desc.ifBlank { null },
+                                course.trim().takeIf { it.isNotEmpty() },
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -1070,6 +1293,7 @@ fun QuizStudyScreen(
 }
 
 private fun studyAnswerText(q: QuizQuestionModel): String {
+    if (q.answers.none { it.isNotBlank() }) return "暂无标准答案"
     if (q.type == QuizQuestion.TRUE_FALSE) {
         return q.answers.joinToString("、") { if (it.equals("T", true)) "正确" else if (it.equals("F", true)) "错误" else it }
     }
@@ -1082,7 +1306,7 @@ private fun studyAnswerText(q: QuizQuestionModel): String {
     if (q.type == QuizQuestion.BLANK) {
         return q.answers.joinToString(" / ") { it.replace("||", " / ") }
     }
-    return q.answers.joinToString(" / ").ifBlank { "（参考答案见题干解析）" }
+    return q.answers.joinToString(" / ")
 }
 
 /** 题库详情：题目列表、开始练习、导入、手动加题 */
@@ -1182,9 +1406,9 @@ fun QuizBankDetailScreen(
                             QuizQuestionImages(QuizCodec.decodeImages(q.imagesJson))
                             Spacer(Modifier.height(Tok.Space.xxs))
                             Text(
-                                "答案：${QuizCodec.decodeStrings(q.answerJson).joinToString(" / ").ifBlank { "（简答自评）" }}",
+                                "答案：${QuizCodec.decodeStrings(q.answerJson).joinToString(" / ").ifBlank { "暂无标准答案" }}",
                                 style = Tok.TypeScale.caption,
-                                color = AppText.secondary(),
+                                color = if (QuizCodec.decodeStrings(q.answerJson).none { it.isNotBlank() }) AppColor.warning() else AppText.secondary(),
                             )
                         }
                     }
@@ -1271,6 +1495,14 @@ fun QuizPracticeScreen(
         )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Tok.Space.page)) {
             Text(quizTypeLabel(q.type), style = Tok.TypeScale.caption, color = AppColor.accent())
+            if (q.hasNoStandardAnswer) {
+                Spacer(Modifier.height(Tok.Space.xs))
+                AppCallout(
+                    title = "暂无标准答案",
+                    text = "这道题没有标准答案（学习通页面未公布），作答后不会判对错，也不会计入错题本。",
+                    kind = CalloutKind.Warning,
+                )
+            }
             Spacer(Modifier.height(Tok.Space.xs))
             Text(q.stem, style = Tok.TypeScale.headline, color = AppText.primary())
             QuizQuestionImages(q.images)
@@ -1286,16 +1518,18 @@ fun QuizPracticeScreen(
                     options.forEach { opt ->
                         val selected = opt.id in p.selected
                         val judged = p.judged
+                        // 暂无标准答案的题不标对错（不能把用户选项标成红色判错）
+                        val hasAnswerKey = q.answers.any { it.isNotBlank() }
                         val isCorrectAnswer = q.answers.any { it.equals(opt.id, true) }
                         val bg = when {
-                            judged != null && isCorrectAnswer -> AppColor.success().copy(alpha = 0.18f)
-                            judged != null && selected && !isCorrectAnswer -> AppColor.danger().copy(alpha = 0.18f)
+                            judged != null && hasAnswerKey && isCorrectAnswer -> AppColor.success().copy(alpha = 0.18f)
+                            judged != null && hasAnswerKey && selected && !isCorrectAnswer -> AppColor.danger().copy(alpha = 0.18f)
                             selected -> AppColor.accentSubtle()
                             else -> AppColor.surface()
                         }
                         val fg = when {
-                            judged != null && isCorrectAnswer -> AppColor.success()
-                            judged != null && selected && !isCorrectAnswer -> AppColor.danger()
+                            judged != null && hasAnswerKey && isCorrectAnswer -> AppColor.success()
+                            judged != null && hasAnswerKey && selected && !isCorrectAnswer -> AppColor.danger()
                             selected -> AppColor.accent()
                             else -> AppText.primary()
                         }
@@ -1315,10 +1549,10 @@ fun QuizPracticeScreen(
                                 modifier = Modifier.width(28.dp),
                             )
                             Text(opt.text, style = Tok.TypeScale.body, color = fg, modifier = Modifier.weight(1f))
-                            if (judged != null && isCorrectAnswer) {
+                            if (judged != null && hasAnswerKey && isCorrectAnswer) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = AppColor.success())
                             }
-                            if (judged != null && selected && !isCorrectAnswer) {
+                            if (judged != null && hasAnswerKey && selected && !isCorrectAnswer) {
                                 Icon(Icons.Rounded.Cancel, contentDescription = null, tint = AppColor.danger())
                             }
                         }
@@ -1338,7 +1572,7 @@ fun QuizPracticeScreen(
                         value = p.textAnswer,
                         onValueChange = vm::setTextAnswer,
                         label = "你的作答",
-                        placeholder = "写下你的思路，提交后对照参考答案自评",
+                        placeholder = if (q.hasNoStandardAnswer) "写下你的思路（暂无标准答案，提交后不会判对错）" else "写下你的思路，提交后对照参考答案自评",
                         enabled = p.judged == null,
                         singleLine = false,
                         minHeight = 120,
@@ -1394,7 +1628,7 @@ fun QuizPracticeScreen(
 
             Spacer(Modifier.height(Tok.Space.xl))
             if (p.judged == null) {
-                val instantJudge = q.type == QuizQuestion.SINGLE || q.type == QuizQuestion.TRUE_FALSE
+                val instantJudge = (q.type == QuizQuestion.SINGLE || q.type == QuizQuestion.TRUE_FALSE) && !q.hasNoStandardAnswer
                 if (instantJudge) {
                     // 单选 / 判断题：点选项立即判题，只需保留「跳过」
                     Text(
@@ -1432,7 +1666,7 @@ fun QuizPracticeScreen(
                 }
             } else {
                 // 简答题提交后必须先自评才能下一题（可跳过）；其它题型提交后直接可下一题
-                val waitingSelfRating = p.judged.needsSelfRating && p.selfRating == null && !p.skipped
+                val waitingSelfRating = p.judged.needsSelfRating && !p.judged.noStandardAnswer && p.selfRating == null && !p.skipped
                 AppButton(
                     text = if (p.index >= p.questions.lastIndex) "完成练习" else "下一题",
                     onClick = { vm.nextQuestion() },
@@ -1447,10 +1681,12 @@ fun QuizPracticeScreen(
 
 @Composable
 private fun JudgeResultCard(judge: JudgeResult, q: QuizQuestionModel, skipped: Boolean = false) {
+    val noAnswer = judge.noStandardAnswer
     val isCorrect = judge.correct == true
     val isWrong = judge.correct == false
     val color = when {
         skipped -> AppText.secondary()
+        noAnswer -> AppColor.warning()
         isCorrect -> AppColor.success()
         isWrong -> AppColor.danger()
         else -> AppColor.accent()
@@ -1465,6 +1701,7 @@ private fun JudgeResultCard(judge: JudgeResult, q: QuizQuestionModel, skipped: B
             Icon(
                 when {
                     skipped -> Icons.Rounded.Cancel
+                    noAnswer -> Icons.Rounded.Star
                     isCorrect -> Icons.Rounded.CheckCircle
                     isWrong -> Icons.Rounded.Cancel
                     else -> Icons.Rounded.Star
@@ -1476,6 +1713,7 @@ private fun JudgeResultCard(judge: JudgeResult, q: QuizQuestionModel, skipped: B
             Text(
                 when {
                     skipped -> "已跳过"
+                    noAnswer -> "暂无标准答案"
                     isCorrect -> "回答正确"
                     isWrong -> "回答错误"
                     else -> "待自评"
@@ -1484,15 +1722,23 @@ private fun JudgeResultCard(judge: JudgeResult, q: QuizQuestionModel, skipped: B
                 color = color,
             )
         }
+        if (noAnswer) {
+            Spacer(Modifier.height(Tok.Space.xs))
+            Text(
+                "这道题没有标准答案（学习通页面未公布），已保留空白；本次作答不判对错、不计入错题本。",
+                style = Tok.TypeScale.caption,
+                color = AppText.secondary(),
+            )
+        }
         if (skipped) {
             Spacer(Modifier.height(Tok.Space.xs))
             Text(
-                "正确答案：${judge.normalizedCorrect.joinToString(" / ").ifBlank { "（简答参考：" + q.answers.joinToString(" / ") + "）" }}",
+                "正确答案：${judge.normalizedCorrect.joinToString(" / ").ifBlank { "暂无标准答案" }}",
                 style = Tok.TypeScale.body,
                 color = AppText.primary(),
             )
         }
-        if (!skipped && !isCorrect && judge.normalizedCorrect.isNotEmpty()) {
+        if (!skipped && !noAnswer && !isCorrect && judge.normalizedCorrect.isNotEmpty()) {
             Spacer(Modifier.height(Tok.Space.xs))
             Text(
                 "正确答案：${judge.normalizedCorrect.joinToString(" / ")}",
@@ -1565,9 +1811,9 @@ fun QuizWrongBookScreen(
                                 if (q != null) {
                                     Spacer(Modifier.height(Tok.Space.xs))
                                     Text(
-                                        "参考答案：${q.answers.joinToString(" / ").ifBlank { "（简答自评）" }}",
+                                        "参考答案：${q.answers.joinToString(" / ").ifBlank { "暂无标准答案" }}",
                                         style = Tok.TypeScale.caption,
-                                        color = AppText.secondary(),
+                                        color = if (q.answers.none { it.isNotBlank() }) AppColor.warning() else AppText.secondary(),
                                     )
                                 }
                                 Spacer(Modifier.height(Tok.Space.sm))
@@ -1680,7 +1926,7 @@ fun QuizImportScreen(
                                     )
                                 }
                                 Text(
-                                    "答案：${q.answers.joinToString(" / ").ifBlank { "（无，简答题）" }}",
+                                    "答案：${q.answers.joinToString(" / ").ifBlank { "暂无标准答案" }}",
                                     style = Tok.TypeScale.caption,
                                     color = AppText.secondary(),
                                 )

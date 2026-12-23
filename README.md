@@ -5,7 +5,7 @@
 - 应用 ID：`cn.campuslink.app`
 - 技术栈：Kotlin · Jetpack Compose · Room · WorkManager · OkHttp
 - 平台：Android 8.0+（minSdk 26），targetSdk 35
-- 状态：功能闭环，真机可跑；刷题支持中断续刷与学习模式；未上架应用商店
+- 状态：功能闭环，真机可跑；刷题支持中断续刷与学习模式、学习通作业/考试自动生成题库；未上架应用商店
 - 成品：最新签名 APK 同时发布于 GitHub Releases 与归档 `成品/` 目录
 
 > 界面截图：
@@ -29,6 +29,7 @@
 - **学习通集成**：登录后读取作业、考试、章节任务点与综合成绩（WebView 内由用户自行登录）
 - **云同步**：登录后课表 / 学期 / 作息 / 调课 / 待办跨设备同步；**离线优先**，改动排队等联网
 - **刷题模块**：手动建题、CSV / XLSX / PDF / DOCX 导入、云端公共题库、即时判题、错题本、分享与发布
+- **学习通自动生成题库**：从学习通作业 / 考试抓题在本机生成题库（不依赖云端），带进度条；题库与题目用稳定唯一标识增量更新，重复同步不重复加题；没有正确答案的题留空并显示「暂无标准答案」；自建题库可绑定课程
 - **中断续刷**：每个题库独立保存题目进度与当前作答；有进度时按钮显示「继续答题」，可单独重置进度
 - **学习模式**：题库内直接展开全部答案，支持按单选 / 多选 / 判断 / 填空 / 简答筛选，并搜索题干、选项、答案与解析
 - **题目配图**：公共题库中的图片随题一起导入；刷题时显示题干图，答案图在判题后或学习模式显示
@@ -61,7 +62,7 @@ ui/LearnViewModel.kt 学习通独立状态容器
        ↓
 data/TimetableRepository.kt   本地 CRUD + 云同步编排（拉取 / 推送 / 冲突合并）
        ↓
-data/local/          Room（显式迁移链，当前 version 13）
+data/local/          Room（显式迁移链，当前 version 14）
 data/remote/         OkHttp（Supabase 协议客户端）
 data/import/         课表文件解析（PDF / XLSX / CSV）
 data/timetable/      纯逻辑：周次规则、冲突检测、课表组装、提醒排期
@@ -77,7 +78,7 @@ notify/              前台服务 + WorkManager + 通知构建
 - **软删除 + 墓碑**：删课不物理删除，置 `deletedAt` + `PENDING_UPLOAD`，同步时把删除推到云端，否则下次拉取会「复活」
 - **冲突只提示不合并**：`CONFLICT` 行永远不自动上传，由用户决定保留哪一份
 - **null 不下发**：PostgREST 的 `merge-duplicates` 会把 JSON null 写成 NULL，抹掉其它设备的设置；只发非空字段
-- **迁移一律显式**：13 个版本的迁移链，每版都有 JVM 单测（sqlite-jdbc 跑真实 SQL）；**绝不** `fallbackToDestructiveMigration()`
+- **迁移一律显式**：14 个版本的迁移链，每版都有 JVM 单测（sqlite-jdbc 跑真实 SQL）；**绝不** `fallbackToDestructiveMigration()`
 - **离线模式在传输层拦截**：`ApiClient` 与 `SupabaseSyncClient` 都检查 `localOnly`，一个字节都不发
 
 ### 导入引擎

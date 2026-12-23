@@ -1,4 +1,4 @@
-package cn.campuslink.app.data.chaoxing
+﻿package cn.campuslink.app.data.chaoxing
 
 import android.util.Log
 import java.io.IOException
@@ -70,6 +70,11 @@ class ChaoxingClient(
 
         /** 列表最多翻几页，防分页参数异常时无限翻 */
         private const val MAX_PAGES = 10
+
+        /** 详情页最多跟随几次 302 */
+        private const val MAX_DETAIL_REDIRECTS = 4
+
+        private val CHAOXING_HOSTS = listOf("chaoxing.com", "chaoxing.cn")
 
         private const val UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -227,6 +232,314 @@ class ChaoxingClient(
     // ------------------------------------------------------------------
 
     /**
+     * 抓取一条作业/考试的题目详情页。
+     *
+     * 详情链接来自列表页（`selectWorkQuestionYiPiYue?...` 或
+     * `reVersionPaperMarkContentNew?...`），打开后会返回新版回顾页
+     * （`div.TiMu` + `div.Py_tk` 里的「正确答案」）或作答页（无正确答案）。
+     * 未提交的作业链接里只有旧的 enc，直接打开会得到「您长时间没有操作」提示页，
+     * 这里会用链接里的 courseId / classId 现换一张 openc 自动重试一次。
+     *
+     * 只允许学习通自己的域名：详情链接来自抓取的 HTML，放行任意域名等于让页面
+     * 诱导 App 去请求内网地址（SSRF）。重定向后的 Location 也走同一道校验。
+     */
+    suspend fun fetchWorkDetail(detailUrl: String): Result<ChaoxingWorkPage> = withContext(Dispatchers.IO) {
+        val cookieStr = cookie()
+        if (cookieStr.isNullOrBlank()) {
+            return@withContext Result.failure(ChaoxingException("未登录学习通", expired = true))
+        }
+        try {
+            val start = normalizeDetailUrl(detailUrl)
+                ?: return@withContext Result.failure(ChaoxingException("详情链接无效", expired = false))
+            // 未提交作业（doHomeWorkNew）：先换 enc/openc + standardEnc 再打开
+            if (start.contains("/work/doHomeWorkNew")) {
+                return@withContext fetchDoHomeWorkDetail(start)
+            }
+            val first = loadDetail(start)
+                ?: return@withContext Result.failure(ChaoxingException("网络异常", expired = false))
+            if (first.loginExpired) {
+                return@withContext Result.failure(ChaoxingException("学习通登录已过期", expired = true))
+            }
+            // 详情链接里的 enc/openc 有 TTL（10~30 分钟）：列表里存的链接过一阵再打开只会得到
+            // 「您长时间没有操作」提示页。用链接里的 courseId / classId 现换一张新 openc 重试一次。
+            val loaded = if (first.expiredTicket) {
+                retryWithFreshOpenc(first)
+                    ?: return@withContext Result.failure(
+                        ChaoxingException("页面链接已过期，请刷新待办后重试", expired = false),
+                    )
+            } else {
+                first
+            }
+            if (loaded.loginExpired) {
+                return@withContext Result.failure(ChaoxingException("学习通登录已过期", expired = true))
+            }
+            if (loaded.expiredTicket) {
+                return@withContext Result.failure(ChaoxingException("页面链接已过期，请刷新待办后重试", expired = false))
+            }
+            val detail = ChaoxingWorkParser.parseDetail(loaded.html)
+            if (detail.questions.isEmpty()) {
+                return@withContext Result.failure(
+                    ChaoxingException("没有读取到题目（可能尚未提交、考试未开始，或页面结构已变化）", expired = false),
+                )
+            }
+            Result.success(ChaoxingWorkPage(finalUrl = loaded.finalUrl, html = loaded.html, detail = detail))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "读取题目失败: ${e.javaClass.simpleName}")
+            Result.failure(ChaoxingException("读取题目失败：${e.message ?: "未知错误"}", expired = false))
+        }
+    }
+
+    /** 一次详情页抓取的结果分类 */
+    private data class DetailLoad(
+        val finalUrl: String,
+        val html: String,
+        val loginExpired: Boolean = false,
+        val expiredTicket: Boolean = false,
+        /** 列表页内联 JS 里出现过的 enc（留作重试） */
+        val listEnc: String? = null,
+    )
+
+    /** 跟随 302 抓详情页并分类（登录失效 / 门票过期 / 正常页面） */
+    private suspend fun loadDetail(startUrl: String): DetailLoad? {
+        var current = startUrl
+        var hops = 0
+        while (hops <= MAX_DETAIL_REDIRECTS) {
+            val body = get(current) ?: return null
+            val location = locationOf(body)
+            if (location != null) {
+                val next = resolveUrl(current, location) ?: return null
+                if (looksLikeLoginUrl(next) || looksLikeLoginPage(body)) {
+                    return DetailLoad(current, "", loginExpired = true)
+                }
+                current = next
+                hops++
+                delay(REQUEST_GAP_MS)
+                continue
+            }
+            if (looksLikeLoginPage(body)) return DetailLoad(current, body, loginExpired = true)
+            return DetailLoad(
+                finalUrl = current,
+                html = body,
+                expiredTicket = looksLikeExpiredTicket(body),
+            )
+        }
+        return DetailLoad(current, "", expiredTicket = true)
+    }
+
+    /** 用链接里的 courseId / classId 重新换一张 openc，拼到原链接上再打开；失败返回 null */
+    private suspend fun retryWithFreshOpenc(first: DetailLoad): DetailLoad? {        val url = first.finalUrl
+        val courseId = queryParam(url, "courseId") ?: return null
+        val classId = queryParam(url, "classId") ?: return null
+        val cpi = queryParam(url, "cpi")
+        val course = CourseRef(
+            courseId = courseId,
+            classId = classId,
+            cpi = cpi,
+            enc = null,
+            openc = null,
+            title = "",
+            teacher = null,
+        )
+        val fresh = try {
+            resolveParams(course)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        val retried = loadDetail(replaceQueryParam(url, "openc", fresh.openc)) ?: return null
+        return if (retried.expiredTicket && first.listEnc != null) {
+            // 最后一个办法：用列表页里内联 JS 用过的 enc + openc（老版本列表页）
+            loadDetail(replaceQueryParam(replaceQueryParam(url, "enc", first.listEnc), "openc", fresh.openc))
+        } else {
+            retried
+        }
+    }
+
+    /**
+     * 未提交的「待做」作业：doHomeWorkNew 需要 enc + 本次的 openc + standardEnc（isExpire 接口给）。
+     *
+     * 实测（2026-12-23）：链接里带旧 enc/openc 直接请求会得到 403 或「您长时间没有操作」；
+     * 现换一张 enc/openc 并补上 standardEnc 后，返回的是作答页（题目齐全、没有标准答案，
+     * 题型靠分节标题与 answertype 隐藏域识别）。
+     */
+    private suspend fun fetchDoHomeWorkDetail(startUrl: String): Result<ChaoxingWorkPage> {
+        val courseId = queryParam(startUrl, "courseId")
+            ?: return Result.failure(ChaoxingException("详情链接无效", expired = false))
+        val classId = queryParam(startUrl, "classId")
+            ?: return Result.failure(ChaoxingException("详情链接无效", expired = false))
+        val workId = queryParam(startUrl, "workId")
+            ?: return Result.failure(ChaoxingException("详情链接无效", expired = false))
+        val answerId = queryParam(startUrl, "workAnswerId").orEmpty()
+        val cpi = queryParam(startUrl, "cpi").orEmpty()
+        val course = CourseRef(
+            courseId = courseId,
+            classId = classId,
+            cpi = cpi.takeIf { it.isNotBlank() },
+            enc = null,
+            openc = null,
+            title = "",
+            teacher = null,
+        )
+        val params = resolveParams(course)
+            ?: return Result.failure(ChaoxingException("页面链接已过期，请刷新待办后重试", expired = false))
+        // standardEnc：缺省也能打开，拿不到就空着
+        delay(REQUEST_GAP_MS)
+        val expireJson = get(
+            "https://mooc1.chaoxing.com/mooc-ans/work/isExpire?classId=$classId&workRelationId=$workId&cpi=$cpi&courseId=$courseId",
+        ).orEmpty()
+        val standardEnc = Regex(""""standardEnc"\s*:\s*"([^"]*)"""").find(expireJson)?.groupValues?.get(1).orEmpty()
+        // 列表页内联 JS 使用另一份 enc（与 openc 同页）：作答页只认这一份，用 resolveEnc 的 enc 会 403
+        delay(REQUEST_GAP_MS)
+        val listHtml = get(
+            "https://mooc1.chaoxing.com/work/getAllWork?courseId=$courseId&classId=$classId&ut=s" +
+                "&enc=${params.enc}&cpi=$cpi&openc=${params.openc}",
+        ).orEmpty()
+        val jsEnc = Regex("""&enc=([a-f0-9]{32})&workSystem=0&cpi=\d+&openc=[a-f0-9]{32}&standardEnc""")
+            .find(listHtml)?.groupValues?.get(1)
+        val jsOpenc = Regex("""&workSystem=0&cpi=\d+&openc=([a-f0-9]{32})&standardEnc""")
+            .find(listHtml)?.groupValues?.get(1)
+        val useEnc = jsEnc ?: params.enc
+        val useOpenc = jsOpenc ?: params.openc
+        // 从未开始 / 章节任务点未达标的作业：页面是「提交失败 / 章节任务点未达标」提示，没有题目
+        val url = buildString {
+            append("https://mooc1.chaoxing.com/mooc-ans/work/doHomeWorkNew")
+            append("?courseId=").append(courseId)
+            append("&classId=").append(classId)
+            append("&workId=").append(workId)
+            append("&workAnswerId=").append(answerId)
+            append("&isdisplaytable=1&mooc=0")
+            append("&enc=").append(useEnc)
+            append("&workSystem=0")
+            if (cpi.isNotBlank()) append("&cpi=").append(cpi)
+            append("&openc=").append(useOpenc)
+            append("&standardEnc=").append(standardEnc)
+        }
+        val loaded = loadDetail(url)
+            ?: return Result.failure(ChaoxingException("网络异常", expired = false))
+        if (loaded.loginExpired) {
+            return Result.failure(ChaoxingException("学习通登录已过期", expired = true))
+        }
+        if (loaded.expiredTicket) {
+            return Result.failure(ChaoxingException("页面链接已过期，请刷新待办后重试", expired = false))
+        }
+        if (loaded.html.contains("章节任务点未达标") || loaded.html.contains("提交失败")) {
+            return Result.failure(
+                ChaoxingException("这份作业要求先完成章节任务点才能作答，暂时读不到题目", expired = false),
+            )
+        }
+        val detail = ChaoxingWorkParser.parseDetail(loaded.html)
+        if (detail.questions.isEmpty()) {
+            return Result.failure(
+                ChaoxingException("没有读取到题目（可能尚未提交、考试未开始，或页面结构已变化）", expired = false),
+            )
+        }
+        return Result.success(ChaoxingWorkPage(finalUrl = loaded.finalUrl, html = loaded.html, detail = detail))
+    }
+
+    private fun queryParam(url: String, name: String): String? =
+        Regex("""[?&]${Regex.escape(name)}=([^&#]+)""").find(url)?.groupValues?.get(1)
+
+    private fun replaceQueryParam(url: String, name: String, value: String): String {
+        val cleaned = url.replace(Regex("""([?&])${Regex.escape(name)}=[^&#]*&?""")) { m ->
+            if (m.groupValues[1] == "?") "?" else "&"
+        }.trimEnd('&', '?')
+        val sep = if (cleaned.contains("?")) "&" else "?"
+        return "$cleaned$sep$name=$value"
+    }
+
+    /**
+     * 下载题目配图原始字节（用于转成 data URL 存进题库）。
+     * 只允许学习通域名（含图片 CDN p.ananas.chaoxing.com），单张上限 [maxBytes]。
+     *
+     * 图片 CDN 的 `/star3/origin/<hash>` 会 301 到 `/star4/<hash>/origin.png`，
+     * 而共享 OkHttpClient 为了拿 enc / 判断登录跳转设了 followRedirects(false)，
+     * 所以这里必须自己按 Location 跟随（同样做域名白名单校验）。
+     */
+    suspend fun fetchImage(url: String, maxBytes: Int = 4 * 1024 * 1024): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            var current = normalizeDetailUrl(url) ?: return@withContext null
+            repeat(5) {
+                val req = Request.Builder()
+                    .url(current)
+                    .header("User-Agent", UA)
+                    .header("Cookie", cookie() ?: "")
+                    .build()
+                http.newCall(req).execute().use { res ->
+                    if (res.code in 300..399) {
+                        val loc = res.header("Location") ?: return@withContext null
+                        current = resolveUrl(current, loc) ?: return@withContext null
+                        return@repeat
+                    }
+                    if (!res.isSuccessful) return@withContext null
+                    val body = res.body ?: return@withContext null
+                    if (body.contentLength() > maxBytes) return@withContext null
+                    val bytes = body.bytes()
+                    return@withContext if (bytes.size in 1..maxBytes) bytes else null
+                }
+            }
+            null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 详情链接只接受学习通域名，并补全协议/相对路径 */
+    private fun normalizeDetailUrl(raw: String): String? {
+        val v = raw.trim()
+        if (v.isEmpty()) return null
+        val abs = when {
+            v.startsWith("//") -> "https:$v"
+            v.startsWith("/") -> "https://mooc1.chaoxing.com$v"
+            v.startsWith("http://", true) || v.startsWith("https://", true) -> v
+            else -> return null
+        }
+        return abs.takeIf { isChaoxingHost(it) }
+    }
+
+    private fun resolveUrl(base: String, location: String): String? {
+        val loc = location.trim()
+        if (loc.isEmpty()) return null
+        val abs = when {
+            loc.startsWith("//") -> "https:$loc"
+            loc.startsWith("/") -> {
+                // scheme + host 取自 base（如 https://p.ananas.chaoxing.com）；
+                // 不能用 substringBefore("/")：那只会得到 "https:"，拼出来的地址域名是错的。
+                val schemeHost = runCatching {
+                    val uri = java.net.URI(base)
+                    "${uri.scheme}://${uri.authority}"
+                }.getOrNull()?.takeIf { it.startsWith("http") && !it.contains(":///") }
+                    ?: "https://mooc1.chaoxing.com"
+                schemeHost + loc
+            }
+            loc.startsWith("http://", true) || loc.startsWith("https://", true) -> loc
+            else -> {
+                // 相对路径：拼到 base 的目录上
+                val baseNoQuery = base.substringBefore("?")
+                baseNoQuery.substringBeforeLast("/", "") + "/" + loc
+            }
+        }
+        return abs.takeIf { isChaoxingHost(it) }
+    }
+
+    private fun isChaoxingHost(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return false
+        return CHAOXING_HOSTS.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun looksLikeLoginUrl(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return false
+        return host.startsWith("passport") || url.contains("passport2.chaoxing.com") ||
+            url.contains("/login", ignoreCase = true)
+    }
+
+    // ------------------------------------------------------------------
+
+    /**
      * 换一门课的 enc + openc。拿不全就返回 null（这门课跳过）。
      *
      * `enc` 有 10~30 分钟 TTL，所以每次都重新换，不做缓存：
@@ -365,8 +678,25 @@ class ChaoxingClient(
         }
         return fetchAllPages(
             urlForPage = { page -> if (page == 1) base else "$base&pageNum=$page" },
-            parse = { html -> ChaoxingParser.parseWorkList(html, c.courseId, c.title) },
+            parse = { html ->
+                ChaoxingParser.parseWorkList(html, c.courseId, c.title)
+                    .map { it.copy(detailUrl = withOpenc(it.detailUrl, params.openc)) }
+            },
         )
+    }
+
+    /**
+     * 给列表里的详情链接补上本次刷新拿到的 `openc`。
+     *
+     * 实测（2026-12-23）列表里给出的链接只有旧的 `enc`，直接打开只会得到
+     * 「您长时间没有操作」提示页；把课程主页里本次拿到的 `openc` 拼在后面
+     * 才能打开作业回顾页 / 试卷回顾页。旧的 enc 仍然有效，不用动它。
+     */
+    private fun withOpenc(url: String?, openc: String): String? {
+        if (url.isNullOrBlank() || openc.isBlank()) return url
+        if (!url.contains("selectWorkQuestionYiPiYue") && !url.contains("reVersionPaperMarkContentNew")) return url
+        if (url.contains("openc=")) return url
+        return if (url.contains("?")) "$url&openc=$openc" else "$url?openc=$openc"
     }
 
     /**
@@ -417,7 +747,10 @@ class ChaoxingClient(
                 if (page == 1) "$base&examsystem=0"
                 else "$base&examsystem=0&start=${(page - 1) * EXAM_PAGE_SIZE}&size=$EXAM_PAGE_SIZE"
             },
-            parse = { html -> ChaoxingParser.parseExamList(html, c.courseId, c.title) },
+            parse = { html ->
+                ChaoxingParser.parseExamList(html, c.courseId, c.title)
+                    .map { it.copy(detailUrl = withOpenc(it.detailUrl, params.openc)) }
+            },
         )
     }
 

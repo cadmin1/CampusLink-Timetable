@@ -20,6 +20,10 @@ interface QuizBankDao {
     @Query("SELECT * FROM quiz_bank WHERE ownerUserId = :owner AND sourceShareId = :sourceId AND deletedAt IS NULL LIMIT 1")
     suspend fun findBySource(owner: String, sourceId: String): QuizBank?
 
+    /** 自动生成题库按稳定来源标识查找（同一作业/考试重复同步时复用同一个题库） */
+    @Query("SELECT * FROM quiz_bank WHERE ownerUserId = :owner AND sourceKey = :sourceKey AND deletedAt IS NULL LIMIT 1")
+    suspend fun findBySourceKey(owner: String, sourceKey: String): QuizBank?
+
     @Query("SELECT * FROM quiz_bank WHERE bankId = :id LIMIT 1")
     suspend fun findById(id: String): QuizBank?
 
@@ -54,6 +58,9 @@ interface QuizQuestionDao {
     @Query("SELECT * FROM quiz_question WHERE bankId = :bankId AND ownerUserId = :owner AND deletedAt IS NULL ORDER BY createdAt ASC")
     suspend fun byBank(bankId: String, owner: String): List<QuizQuestion>
 
+    @Query("SELECT * FROM quiz_question WHERE bankId = :bankId AND ownerUserId = :owner AND deletedAt IS NULL ORDER BY createdAt ASC LIMIT :limit")
+    suspend fun byBankLimit(bankId: String, owner: String, limit: Int): List<QuizQuestion>
+
     @Query("SELECT * FROM quiz_question WHERE questionId = :id LIMIT 1")
     suspend fun findById(id: String): QuizQuestion?
 
@@ -65,6 +72,16 @@ interface QuizQuestionDao {
 
     @Query("SELECT * FROM quiz_question WHERE bankId = :bankId AND ownerUserId = :owner AND sourceHash = :hash AND deletedAt IS NULL LIMIT 1")
     suspend fun findByHash(bankId: String, owner: String, hash: String): QuizQuestion?
+
+    /** 自动生成题目按稳定来源标识查找（用于增量更新） */
+    @Query("SELECT * FROM quiz_question WHERE bankId = :bankId AND ownerUserId = :owner AND sourceKey = :sourceKey LIMIT 1")
+    suspend fun findBySourceKey(bankId: String, owner: String, sourceKey: String): QuizQuestion?
+
+    @Query("SELECT * FROM quiz_question WHERE bankId = :bankId AND ownerUserId = :owner")
+    suspend fun allByBankIncludingDeleted(bankId: String, owner: String): List<QuizQuestion>
+
+    @Query("SELECT * FROM quiz_question WHERE bankId = :bankId AND ownerUserId = :owner AND source = :source AND deletedAt IS NULL ORDER BY createdAt ASC")
+    suspend fun byBankAndSource(bankId: String, owner: String, source: String): List<QuizQuestion>
 
     @Upsert
     suspend fun upsert(question: QuizQuestion)
@@ -123,6 +140,9 @@ interface QuizAnswerDao {
     @Query("SELECT * FROM quiz_answer WHERE ownerUserId = :owner AND deletedAt IS NULL ORDER BY answeredAt DESC LIMIT 500")
     fun observeRecent(owner: String): Flow<List<QuizAnswer>>
 
+    @Query("SELECT * FROM quiz_answer WHERE ownerUserId = :owner AND deletedAt IS NULL")
+    suspend fun allByOwner(owner: String): List<QuizAnswer>
+
     @Query("SELECT * FROM quiz_answer WHERE questionId = :questionId AND deletedAt IS NULL ORDER BY answeredAt DESC LIMIT 20")
     suspend fun historyFor(questionId: String): List<QuizAnswer>
 
@@ -171,6 +191,18 @@ interface QuizWrongDao {
     @Upsert
     suspend fun upsert(item: QuizWrongItem)
 
+    @Query("UPDATE quiz_wrong_item SET questionId = :newQuestionId WHERE wrongId = :wrongId")
+    suspend fun reassignQuestion(wrongId: String, newQuestionId: String)
+
+    @Query("SELECT * FROM quiz_wrong_item WHERE ownerUserId = :owner AND bankId = :bankId AND deletedAt IS NULL")
+    suspend fun byBank(owner: String, bankId: String): List<QuizWrongItem>
+
+    @Query("UPDATE quiz_wrong_item SET questionId = :newQuestionId, deletedAt = NULL, updatedAt = :now, updatedAtMs = :now, syncState = 'PENDING_UPLOAD' WHERE wrongId = :wrongId")
+    suspend fun reassignQuestionRevive(wrongId: String, newQuestionId: String, now: Long)
+
+    @Query("SELECT * FROM quiz_wrong_item WHERE ownerUserId = :owner AND questionId IN (:questionIds) AND deletedAt IS NULL")
+    suspend fun byQuestions(owner: String, questionIds: List<String>): List<QuizWrongItem>
+
     @Query("UPDATE quiz_wrong_item SET mastered = :mastered, masteredAt = :at, updatedAt = :now, updatedAtMs = :now, syncState = 'PENDING_UPLOAD' WHERE wrongId = :id")
     suspend fun setMastered(id: String, mastered: Boolean, at: Long?, now: Long)
 
@@ -208,6 +240,12 @@ interface QuizFavoriteDao {
 
     @Upsert
     suspend fun upsert(favorite: QuizFavorite)
+
+    @Query("SELECT * FROM quiz_favorite WHERE ownerUserId = :owner AND questionId IN (:questionIds)")
+    suspend fun allByQuestions(owner: String, questionIds: List<String>): List<QuizFavorite>
+
+    @Query("UPDATE quiz_favorite SET questionId = :newQuestionId, deletedAt = NULL, syncState = 'PENDING_UPLOAD' WHERE favoriteId = :favoriteId")
+    suspend fun reassignQuestion(favoriteId: String, newQuestionId: String)
 
     @Query("UPDATE quiz_favorite SET deletedAt = :now, syncState = 'PENDING_UPLOAD' WHERE favoriteId = :id")
     suspend fun softDelete(id: String, now: Long)

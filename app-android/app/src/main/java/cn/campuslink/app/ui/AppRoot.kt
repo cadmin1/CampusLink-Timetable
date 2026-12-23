@@ -293,6 +293,10 @@ private fun AppNavGraph(
                     learnVm = learnVm,
                     modifier = Modifier.padding(padding),
                     onClose = null,
+                    onGenerateBank = { task ->
+                        quizVm.requestGenerateFor(task)
+                        nav.navigate(Routes.QUIZ_CHAOXING_GENERATE) { launchSingleTop = true }
+                    },
                 )
             }
         }
@@ -339,6 +343,10 @@ private fun AppNavGraph(
                                 nav.navigate(Routes.QUIZ_PRACTICE) { launchSingleTop = true }
                             }
                         }
+                    },
+                    onOpenChaoxingGenerate = {
+                        quizVm.resetGenerateState()
+                        nav.navigate(Routes.QUIZ_CHAOXING_GENERATE) { launchSingleTop = true }
                     },
                 )
             }
@@ -463,6 +471,23 @@ private fun AppNavGraph(
                 onBack = { nav.popBackStack() },
                 onImported = { bankId ->
                     nav.navigate("${Routes.QUIZ_BANK}/$bankId") { launchSingleTop = true }
+                },
+            )
+        }
+        composable(Routes.QUIZ_CHAOXING_GENERATE) {
+            cn.campuslink.app.ui.screens.ChaoxingGenerateScreen(
+                vm = quizVm,
+                onBack = {
+                    // 正在生成时离开页面要真正取消后台任务；没在生成时直接返回
+                    if (quizVm.state.value.generate.running) quizVm.cancelGenerate()
+                    nav.popBackStack()
+                },
+                onOpenBank = { bankId ->
+                    nav.navigate("${Routes.QUIZ_BANK}/$bankId") { launchSingleTop = true }
+                },
+                onNeedLogin = {
+                    nav.popBackStack()
+                    nav.navigateToTab(Routes.TODOS)
                 },
             )
         }

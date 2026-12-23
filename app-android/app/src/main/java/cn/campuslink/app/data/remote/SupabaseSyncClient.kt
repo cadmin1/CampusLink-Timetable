@@ -725,6 +725,12 @@ data class RemoteQuizBank(
     val visibility: String = "PRIVATE",
     @SerialName("source_share_id") val sourceShareId: String? = null,
     @SerialName("source_author_id") val sourceAuthorId: String? = null,
+    /** 绑定课程（v14 新增，旧后端忽略未知字段） */
+    @SerialName("bound_course_name") val boundCourseName: String? = null,
+    /** 自动生成题库的来源标识（v14 新增） */
+    @SerialName("source_key") val sourceKey: String? = null,
+    /** 自动生成题库的来源详情页地址（v14 新增） */
+    @SerialName("source_url") val sourceUrl: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,
 )
@@ -745,6 +751,8 @@ data class RemoteQuizQuestion(
     val difficulty: Int = 2,
     val source: String = "MANUAL",
     @SerialName("source_hash") val sourceHash: String? = null,
+    /** 自动生成题目的稳定来源标识（v14 新增） */
+    @SerialName("source_key") val sourceKey: String? = null,
     @SerialName("created_at") val createdAt: Long = 0,
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,

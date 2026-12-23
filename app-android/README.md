@@ -10,18 +10,18 @@
 ### 环境变量（必须）
 
 ```bash
-export JAVA_HOME="D:\data\nixianggongju\jdk\jdk-17.0.20.1+1"
-export ANDROID_HOME="D:\data\nixianggongju\android-sdk"
+export JAVA_HOME="<JDK17_HOME>"
+export ANDROID_HOME="<ANDROID_SDK>"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 ```
 
-`local.properties` 已指向 `D:\data\nixianggongju\android-sdk`。
+`local.properties` 里的 `sdk.dir` 指向本机 Android SDK 路径。
 
 ### 构建 Debug APK
 
 ```bash
 cd app-android
-"D:/data/nixianggongju/gradle/gradle-8.9/bin/gradle.bat" --no-daemon :app:assembleDebug
+gradle --no-daemon :app:assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -37,8 +37,8 @@ adb shell su -c 'pm install -r -g /data/local/tmp/cl.apk'
 ../scripts/miui-install.sh /data/local/tmp/cl.apk
 ```
 
-注意 adb 要用 Windows 那份（WSL 里 `adb` 不在 PATH，且 Linux 版 platform-tools
-没装）：`/mnt/d/data/nixianggongju/android-sdk/platform-tools/adb.exe`。
+注意 adb 要用平台自带的 Windows 版本（WSL 里 `adb` 不在 PATH，且 Linux 版 platform-tools
+可能没装）：`$ANDROID_HOME/platform-tools/adb.exe`。
 
 ---
 
@@ -785,7 +785,7 @@ Material3 的 `Card` 默认取 **`surfaceContainerHighest`**、`NavigationBar`
 
 ```bash
 cd app-android
-"D:/data/nixianggongju/gradle/gradle-8.9/bin/gradle.bat" --no-daemon :app:testDebugUnitTest
+gradle --no-daemon :app:testDebugUnitTest
 ```
 
 **138 项断言**（导入 28 + PDF 17 + 作息与周次规则 42 + 节假日与提醒 25 +

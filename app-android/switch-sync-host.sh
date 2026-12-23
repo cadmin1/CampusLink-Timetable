@@ -20,9 +20,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROPS="$SCRIPT_DIR/local.properties"
 BACKUP="$SCRIPT_DIR/local.properties.bak"
 
-JAVA_HOME="${JAVA_HOME:-D:\\data\\nixianggongju\\jdk\\jdk-17.0.20.1+1}"
-ANDROID_HOME="${ANDROID_HOME:-D:\\data\\nixianggongju\\android-sdk}"
-GRADLE="${GRADLE:-/d/data/nixianggongju/gradle/gradle-8.9/bin/gradle.bat}"
+JAVA_HOME="${JAVA_HOME:-$HOME/jdk-17}"
+ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
+GRADLE="${GRADLE:-gradle}"
 
 die() { echo "错误：$*" >&2; exit 1; }
 

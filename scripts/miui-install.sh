@@ -2,7 +2,7 @@
 # MIUI 的 USB 安装确认页是 10 秒倒计时，超时即自动拒绝（INSTALL_FAILED_USER_RESTRICTED）。
 # 所以必须：发起安装 → 轮询确认页 → 解析「继续安装」(android:id/button2) 坐标 → 点击。
 # 注意：绝不能点 do_not_ask_checkbox，勾上「不再提示」后安装会被静默拒绝，再也弹不出来。
-ADB=/mnt/d/data/nixianggongju/android-sdk/platform-tools/adb.exe
+ADB=${ADB:-adb}
 D=${ADB_DEVICE:-127.0.0.1:5555}
 APK=${1:-/data/local/tmp/cl.apk}
 adb_() { "$ADB" -s $D "$@"; }

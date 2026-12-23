@@ -41,15 +41,15 @@ val hasReleaseSigning = releaseStoreFile.isNotBlank() &&
     compileSdk = 35
 
     // 必须显式指定：AGP 默认想拉 build-tools 34.0.0，而 dl.google.com 被阻断，
-    // 本地只有 35.0.1（D:\data\nixianggongju\android-sdk\build-tools\35.0.1）。
+    // 本地只装了 35.0.1。
     buildToolsVersion = "35.0.1"
 
     defaultConfig {
         applicationId = "cn.campuslink.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.4"
+        versionCode = 5
+        versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 后端地址。模拟器访问宿主机用 10.0.2.2

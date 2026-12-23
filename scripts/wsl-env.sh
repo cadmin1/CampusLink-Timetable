@@ -14,7 +14,7 @@ export PATH="$HOME/tools/gradle-8.9/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-to
 
 # 复用 Windows 那套 SDK 里与平台无关的部分（platforms/android-35 的 android.jar 等），
 # build-tools 必须用 Linux 版（Windows 版全是 .exe，Linux 下 AGP 会判定 corrupted）。
-W=/mnt/d/data/nixianggongju/android-sdk
+W="$HOME/android-sdk-win"
 if [ -d "$W/platforms/android-35" ] && [ ! -e "$ANDROID_HOME/platforms/android-35" ]; then
   mkdir -p "$ANDROID_HOME/platforms"
   ln -sfn "$W/platforms/android-35" "$ANDROID_HOME/platforms/android-35"
@@ -36,7 +36,7 @@ fi
 #
 # ── 这套 SDK 是怎么拼出来的（重建时照做）────────────────────────────────
 #   sudo apt-get install -y --no-install-recommends openjdk-17-jdk-headless
-#   python3 -c "import zipfile;zipfile.ZipFile('/mnt/d/.../gradle-8.9-bin.zip').extractall('$HOME/tools')"
+#   python3 -c "import zipfile;zipfile.ZipFile('/path/to/gradle-8.9-bin.zip').extractall('$HOME/tools')"
 #   curl -o /tmp/bt35.zip https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r35_linux.zip
 #   # 该包实际是 35.0.0，而项目要 35.0.1，需同时改两处标识（少改一处都会报
 #   # "Failed to find Build Tools revision 35.0.1"）：

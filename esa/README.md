@@ -26,7 +26,7 @@ OSS 是**强一致**的，且支持 `If-Match` 条件写，正好当乐观锁。
 | 检查项 | 结果 |
 |---|---|
 | 运行时 `connect` / `Socket` / `require` / `net` | 全部 `undefined`（无 TCP 能力） |
-| `fetch('http://mysql6.sqlpub.com:3311')` | `Direct access to privileged ports is not allowed: 3311` |
+| `fetch('http://mysql-host.example.com:3311')` | `Direct access to privileged ports is not allowed: 3311` |
 | 该库 443 / HTTP 端口 | 不可达（只有 3311 的 MySQL 协议） |
 
 V8 隔离环境只提供 `fetch`，没有 socket API，MySQL 是 TCP 私有协议，

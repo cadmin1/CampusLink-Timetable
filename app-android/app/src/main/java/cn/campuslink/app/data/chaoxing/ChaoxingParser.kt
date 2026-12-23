@@ -220,7 +220,8 @@ object ChaoxingParser {
         if (items.isEmpty()) items = doc.select("div.bottomList > ul > li")
         // 没有 ul 包裹的 li 被解析器塞进了 body，所以按类名整体找
         if (items.isEmpty()) items = doc.select("div.bottomList li")
-        items.mapNotNull { parseTask(it, courseId, courseName, kind, now) }
+        val pageVars = PageVars.of(html)
+        items.mapNotNull { parseTask(it, courseId, courseName, kind, now, pageVars) }
     }
 
     private fun parseTask(
@@ -229,6 +230,7 @@ object ChaoxingParser {
         courseName: String,
         kind: String,
         now: LocalDateTime,
+        pageVars: PageVars? = null,
     ): ParsedTask? {
         val title = extractTitle(li)
         if (title.isEmpty()) return null // 没标题的条目没法展示，直接丢
@@ -259,8 +261,20 @@ object ChaoxingParser {
             pending = isPending(kind, statusRaw),
             deadlineIso = deadlineIso,
             deadlineRaw = deadlineRaw,
-            detailUrl = extractDetailUrl(li),
+            detailUrl = extractDetailUrl(li, pageVars),
         )
+    }
+
+    /** 页面内联脚本里声明的课程上下文（inspectTask 点击时用它拼 doHomeWorkNew） */
+    private data class PageVars(val courseId: String, val classId: String, val cpi: String) {
+        companion object {
+            fun of(html: String): PageVars? {
+                val courseId = Regex("""var\s+courseId\s*=\s*["']?(\d+)""").find(html)?.groupValues?.get(1) ?: return null
+                val classId = Regex("""var\s+classId\s*=\s*["']?(\d+)""").find(html)?.groupValues?.get(1) ?: return null
+                val cpi = Regex("""var\s+cpi\s*=\s*["']?(\d+)""").find(html)?.groupValues?.get(1) ?: ""
+                return PageVars(courseId, classId, cpi)
+            }
+        }
     }
 
     /**
@@ -347,8 +361,12 @@ object ChaoxingParser {
     /**
      * 详情链接：li 的 data 属性 > a[href] > onclick 里抠出来的 URL。
      * data 不是标准 URL 形态时继续往后找，最后仍原样返回 data（可能是相对路径）。
+     *
+     * 还没开始的「待做」作业在列表里没有 href，只有 `class="inspectTask"` 的
+     * `<a data=workId data2=workAnswerId>`，点击时由页面脚本拼出 doHomeWorkNew
+     * 地址；这类作业补一条 doHomeWorkNew 链接（带 workId / workAnswerId）。
      */
-    private fun extractDetailUrl(li: Element): String? {
+    private fun extractDetailUrl(li: Element, pageVars: PageVars? = null): String? {
         val data = cleanAttr(li.attr("data"))
 
         if (data != null && looksLikeUrl(data)) return absoluteChaoxingUrl(data)
@@ -360,6 +378,18 @@ object ChaoxingParser {
 
         for (el in li.select("[onclick]")) {
             urlFromOnclick(el.attr("onclick"))?.let { return absoluteChaoxingUrl(it) }
+        }
+
+        // 待做作业：inspectTask 按钮（data=workId, data2=workAnswerId）
+        val button = li.selectFirst("a.inspectTask, .inspectTask")
+        val workId = cleanAttr(button?.attr("data"))
+        val answerId = cleanAttr(button?.attr("data2"))
+        if (pageVars != null && workId != null && answerId != null &&
+            workId.all(Char::isDigit) && answerId.all(Char::isDigit)
+        ) {
+            return "https://mooc1.chaoxing.com/mooc-ans/work/doHomeWorkNew" +
+                "?courseId=${pageVars.courseId}&classId=${pageVars.classId}" +
+                "&workId=$workId&workAnswerId=$answerId&isdisplaytable=1&mooc=0&ut=s&cpi=${pageVars.cpi}"
         }
 
         return data?.let { absoluteChaoxingUrl(it) }

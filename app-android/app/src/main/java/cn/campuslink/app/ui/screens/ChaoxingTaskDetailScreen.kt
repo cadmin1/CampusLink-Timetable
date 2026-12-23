@@ -57,6 +57,7 @@ import cn.campuslink.app.ui.theme.Tok
 internal fun ChaoxingTaskDetailScreen(
     task: ChaoxingTask,
     onBack: () -> Unit,
+    onGenerateBank: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as? CampusLinkApp
@@ -86,7 +87,22 @@ internal fun ChaoxingTaskDetailScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        AppTopBar(title = task.title, onBack = onBack, titleMaxLines = 2)
+        AppTopBar(
+            title = task.title,
+            onBack = onBack,
+            titleMaxLines = 2,
+            actions = {
+                if (onGenerateBank != null && !task.detailUrl.isNullOrBlank()) {
+                    androidx.compose.material3.TextButton(onClick = onGenerateBank) {
+                        Text(
+                            "生成题库",
+                            style = Tok.TypeScale.caption,
+                            color = AppColor.accent(),
+                        )
+                    }
+                }
+            },
+        )
 
         Text(
             "${task.courseName} · ${task.statusRaw}",
@@ -94,6 +110,14 @@ internal fun ChaoxingTaskDetailScreen(
             color = AppText.secondary(),
             modifier = Modifier.padding(horizontal = Tok.Space.lg, vertical = 6.dp),
         )
+        if (onGenerateBank != null && task.detailUrl.isNullOrBlank()) {
+            Text(
+                "这条任务没有详情链接，暂时无法生成题库；请先在待办页刷新学习通。",
+                style = Tok.TypeScale.caption,
+                color = AppColor.warning(),
+                modifier = Modifier.padding(horizontal = Tok.Space.lg, vertical = 2.dp),
+            )
+        }
 
         // 老数据里存的是相对路径（`/mooc-ans/work/...`）。WebView 会把它当成本地
         // 文件（`file:///mooc-ans/...`）打开，用户看到的是

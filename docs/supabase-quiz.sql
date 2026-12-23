@@ -26,10 +26,20 @@ create table if not exists public.quiz_banks (
     visibility       text not null default 'PRIVATE',
     source_share_id  text,
     source_author_id uuid,
+    -- 绑定课程名（可选）
+    bound_course_name text,
+    -- 自动生成题库的来源标识（如 CHAOXING:courseId:HOMEWORK:workId）与来源详情页
+    source_key       text,
+    source_url       text,
     updated_at       timestamptz not null default now(),
     deleted_at       timestamptz,
     primary key (user_id, bank_id)
 );
+
+-- 已有库升级（v14）：题库绑定课程 + 自动生成题库的来源标识
+alter table public.quiz_banks add column if not exists bound_course_name text;
+alter table public.quiz_banks add column if not exists source_key text;
+alter table public.quiz_banks add column if not exists source_url text;
 
 alter table public.quiz_banks enable row level security;
 
@@ -82,11 +92,16 @@ create table if not exists public.quiz_questions (
     difficulty             smallint not null default 2,
     source                 text not null default 'MANUAL',
     source_hash            text,
+    -- 自动生成题目的稳定来源标识（如 CHAOXING:courseId:HOMEWORK:workId:Q:qid）
+    source_key             text,
     created_at             bigint not null default 0,
     updated_at             timestamptz not null default now(),
     deleted_at             timestamptz,
     primary key (user_id, question_id)
 );
+
+-- 已有库升级（v14）：题目来源标识
+alter table public.quiz_questions add column if not exists source_key text;
 
 alter table public.quiz_questions enable row level security;
 

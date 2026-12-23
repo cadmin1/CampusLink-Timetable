@@ -105,6 +105,57 @@ class QuizJudgeTest {
     }
 
     @Test
+    fun `暂无标准答案的题不判对错也不进错题本`() {
+        listOf(
+            QuizQuestion.SINGLE,
+            QuizQuestion.MULTIPLE,
+            QuizQuestion.TRUE_FALSE,
+            QuizQuestion.BLANK,
+            QuizQuestion.SHORT_ANSWER,
+        ).forEach { type ->
+            val question = q(type, emptyList(), options = listOf(QuizOption("A", "甲"), QuizOption("B", "乙")))
+            assertTrue("${question.hasNoStandardAnswer}", question.hasNoStandardAnswer)
+            val r = QuizJudge.judge(question, listOf("A"))
+            assertEquals("$type 不应判对", null, r.correct)
+            assertTrue("$type 应标记 noStandardAnswer", r.noStandardAnswer)
+            assertFalse("$type 不应进入错题本", r.isWrong(null))
+            assertFalse("$type 不需要自评", r.needsSelfRating)
+            assertEquals("暂无标准答案", r.message)
+            assertFalse(r.isWrong("WRONG"))
+        }
+    }
+
+    @Test
+    fun `空白字符串答案也视为暂无标准答案`() {
+        val question = q(QuizQuestion.SHORT_ANSWER, listOf("  ", ""))
+        assertTrue(question.hasNoStandardAnswer)
+        assertTrue(QuizJudge.judge(question, listOf("随便写")).noStandardAnswer)
+        assertFalse(q(QuizQuestion.SHORT_ANSWER, listOf("参考答案")).hasNoStandardAnswer)
+    }
+
+    @Test
+    fun `只有图片答案的客观题不拿空答案判错`() {
+        val question = q(QuizQuestion.SINGLE, emptyList(), options = listOf(QuizOption("A", "甲"), QuizOption("B", "乙")))
+            .copy(answerImages = listOf("data:image/png;base64,AAAA"))
+        assertFalse(question.hasNoStandardAnswer)
+        val r = QuizJudge.judge(question, listOf("A"))
+        assertEquals(null, r.correct)
+        assertTrue(r.noStandardAnswer)
+        assertFalse(r.isWrong(null))
+    }
+
+    @Test
+    fun `只有图片答案的简答题仍可自评`() {
+        val question = q(QuizQuestion.SHORT_ANSWER, emptyList())
+            .copy(answerImages = listOf("data:image/png;base64,AAAA"))
+        val r = QuizJudge.judge(question, listOf("我的作答"))
+        assertEquals(null, r.correct)
+        assertFalse(r.noStandardAnswer)
+        assertTrue(r.needsSelfRating)
+        assertTrue(r.isWrong("HALF"))
+    }
+
+    @Test
     fun `normalizeText 去空白与大小写`() {
         assertEquals("hello world", QuizJudge.normalizeText("  Hello   World "))
         assertEquals("a,b.", QuizJudge.normalizeText("Ａ，Ｂ。"))

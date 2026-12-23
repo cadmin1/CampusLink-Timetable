@@ -121,6 +121,8 @@ fun TodoScreen(
     modifier: Modifier = Modifier,
     /** 整屏模式下的关闭回调；作为 Tab 内嵌时为 null，不显示关闭按钮 */
     onClose: (() -> Unit)? = null,
+    /** 作业/考试详情里的「生成题库」：交给上层跳到刷题生成页 */
+    onGenerateBank: (ChaoxingTask) -> Unit = {},
 ) {
     val learnState by learnVm.state.collectAsStateWithLifecycle()
 
@@ -367,6 +369,10 @@ fun TodoScreen(
         ChaoxingTaskDetailScreen(
             task = task,
             onBack = { detailTask = null },
+            onGenerateBank = {
+                detailTask = null
+                onGenerateBank(task)
+            },
         )
     }
     }

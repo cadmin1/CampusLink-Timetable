@@ -24,6 +24,7 @@ import androidx.room.PrimaryKey
         Index(value = ["ownerUserId"]),
         Index(value = ["syncState"]),
         Index(value = ["visibility"]),
+        Index(value = ["ownerUserId", "sourceKey"], name = "index_quiz_bank_sourceKey"),
     ],
 )
 data class QuizBank(
@@ -41,6 +42,12 @@ data class QuizBank(
     val updatedAt: Long,
     val syncState: String,
     val deletedAt: Long? = null,
+    /** 自建题库绑定的课程名（可空；学习通自动生成的题库自动绑定来源课程） */
+    val boundCourseName: String? = null,
+    /** 自动生成题库的来源标识（如 CHAOXING:courseId:HOMEWORK:workId），普通题库为 null */
+    val sourceKey: String? = null,
+    /** 自动生成题库的来源详情页地址（用于「同步更新」时重新抓取），普通题库为 null */
+    val sourceUrl: String? = null,
 ) {
     companion object {
         const val LOCAL_OWNER = "__local__"
@@ -57,6 +64,7 @@ data class QuizBank(
         Index(value = ["ownerUserId"]),
         Index(value = ["syncState"]),
         Index(value = ["sourceHash"]),
+        Index(value = ["bankId", "sourceKey"], name = "index_quiz_question_sourceKey"),
     ],
 )
 data class QuizQuestion(
@@ -78,7 +86,7 @@ data class QuizQuestion(
     val answerImagesJson: String? = null,
     /** 1 简单 / 2 中等 / 3 困难 */
     val difficulty: Int,
-    /** MANUAL / IMPORT_CSV / IMPORT_XLSX / IMPORT_PDF / IMPORT_DOCX / SHARED */
+    /** MANUAL / IMPORT_CSV / IMPORT_XLSX / IMPORT_PDF / IMPORT_DOCX / CHAOXING */
     val source: String,
     /** 导入去重：同一题库内 sourceHash 相同视为重复题 */
     val sourceHash: String?,
@@ -86,6 +94,8 @@ data class QuizQuestion(
     val updatedAt: Long,
     val syncState: String,
     val deletedAt: Long? = null,
+    /** 自动生成题目的稳定来源标识（如 CHAOXING:courseId:HOMEWORK:workId:qid），普通题为 null */
+    val sourceKey: String? = null,
 ) {
     companion object {
         const val SINGLE = "SINGLE"
@@ -93,6 +103,7 @@ data class QuizQuestion(
         const val TRUE_FALSE = "TRUE_FALSE"
         const val BLANK = "BLANK"
         const val SHORT_ANSWER = "SHORT_ANSWER"
+        const val SOURCE_CHAOXING = "CHAOXING"
 
         val ALL_TYPES = listOf(SINGLE, MULTIPLE, TRUE_FALSE, BLANK, SHORT_ANSWER)
     }
@@ -167,6 +178,8 @@ data class QuizAnswer(
         const val RESULT_WRONG = "WRONG"
         const val RESULT_SKIPPED = "SKIPPED"
         const val RESULT_SELF_RATED = "SELF_RATED"
+        /** 题目暂无标准答案：不判对错，也不进错题本 */
+        const val RESULT_UNGRADED = "UNGRADED"
 
         const val SELF_CORRECT = "CORRECT"
         const val SELF_HALF = "HALF"

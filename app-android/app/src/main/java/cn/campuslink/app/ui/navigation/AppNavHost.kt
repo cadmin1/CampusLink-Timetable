@@ -72,6 +72,7 @@ object Routes {
     const val QUIZ_EDITOR = "quiz-editor"
     const val QUIZ_PUBLIC = "quiz-public"
     const val QUIZ_STUDY = "quiz-study"
+    const val QUIZ_CHAOXING_GENERATE = "quiz-chaoxing-generate"
 
     /** 底部导航可见的路由 */
     val tabs = listOf(TIMETABLE, TODOS, QUIZ, MINE)
@@ -80,6 +81,7 @@ object Routes {
     val flows = listOf(
         IMPORT, AUTH, REMINDER, COURSE_EDITOR, ACCOUNT,
         QUIZ_BANK, QUIZ_PRACTICE, QUIZ_WRONG, QUIZ_IMPORT, QUIZ_EDITOR, QUIZ_PUBLIC, QUIZ_STUDY,
+        QUIZ_CHAOXING_GENERATE,
     )
 
     fun isTab(route: String?): Boolean = route != null && route in tabs

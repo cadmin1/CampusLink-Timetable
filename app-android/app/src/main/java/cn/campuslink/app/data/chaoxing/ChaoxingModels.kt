@@ -37,6 +37,18 @@ data class ParsedTask(
 )
 
 /**
+ * 列表里「待做」作业的定位信息。
+ *
+ * 未提交的作业在列表里没有 href，页面脚本用 `inspectTask(this)` 里的
+ * `data`（workId）/ `data2`（workAnswerId）拼出 doHomeWorkNew 地址；
+ * 这里把它抓出来，刷新时合成一条可以直接打开/生成题库的详情链接。
+ */
+data class PendingWorkItem(
+    val workId: String,
+    val answerId: String,
+)
+
+/**
  * 解析出的一章及其任务点进度。
  *
  * 粒度是"章"而不是"每个任务点"：一章下面常有三四十个视频/文档/测验，
@@ -58,4 +70,59 @@ data class ParsedChapter(
      * 不做"已完成 X/Y"的推算，推出来的数一定是错的。
      */
     val remaining: Int,
+)
+
+/** 学习通题目标准化后的题型（与 QuizQuestion 的常量字符串一致） */
+object ChaoxingQuestionType {
+    const val SINGLE = "SINGLE"
+    const val MULTIPLE = "MULTIPLE"
+    const val TRUE_FALSE = "TRUE_FALSE"
+    const val BLANK = "BLANK"
+    const val SHORT_ANSWER = "SHORT_ANSWER"
+}
+
+/** 学习通题目里的一个选项 */
+data class ChaoxingOption(
+    val label: String,
+    val text: String,
+)
+
+/**
+ * 从学习通作业/考试详情页解析出的一道题。
+ *
+ * [answers] 为空表示页面没有公布标准答案（例如未提交的作业、未批阅的考试），
+ * 生成题库时留空，界面统一显示「暂无标准答案」。
+ */
+data class ChaoxingQuestion(
+    /** 页面上的题目 id（div.questionLi 的 data 属性），用于稳定唯一标识 */
+    val qid: String,
+    /** 原始题型文案，如 单选题 / 多选题 / 判断题 / 填空题 / 简答题 / 论述题 / 程序题 */
+    val typeRaw: String,
+    /** 标准化题型：ChaoxingQuestionType.* */
+    val type: String,
+    val stem: String,
+    val options: List<ChaoxingOption>,
+    val answers: List<String>,
+    val analysis: String?,
+    val knowledgePoints: List<String>,
+    val stemImageUrls: List<String>,
+    val answerImageUrls: List<String>,
+    val score: String? = null,
+) {
+    val hasCorrectAnswer: Boolean get() = answers.any { it.isNotBlank() }
+}
+
+/** 解析出的一页作业/考试详情 */
+data class ParsedWorkDetail(
+    val title: String?,
+    val questions: List<ChaoxingQuestion>,
+) {
+    val hasAnswerSection: Boolean get() = questions.any { it.hasCorrectAnswer }
+}
+
+/** 抓取到的一页作业/考试详情 */
+data class ChaoxingWorkPage(
+    val finalUrl: String,
+    val html: String,
+    val detail: ParsedWorkDetail,
 )

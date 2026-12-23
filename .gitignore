@@ -46,6 +46,8 @@ local.properties
 # 任何 local.properties 的备份/变体都含密钥 —— 用通配而不是逐个列文件名，
 # 否则多一个 .bak/.old 就漏一个。
 local.properties.*
+# 只有纯占位符的示例模板可以公开
+!local.properties.example
 *.properties.bak
 .env
 .env.local

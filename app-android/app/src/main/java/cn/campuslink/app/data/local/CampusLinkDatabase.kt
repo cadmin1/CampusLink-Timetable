@@ -487,6 +487,25 @@ internal object MigrationV12V13 {
     )
 }
 
+/**
+ * v13 → v14：题库绑定课程 + 自动生成题库/题目的稳定来源标识。
+ *
+ * 只新增可空列与索引，既有题库、题目、作答记录全部保持原样：
+ * - `quiz_bank.boundCourseName`：自建题库可绑定课程；学习通自动生成的题库自动绑定来源课程；
+ * - `quiz_bank.sourceKey` / `quiz_question.sourceKey`：自动生成题库的唯一标识，
+ *   重复同步同一份作业/考试时按它增量更新，不会重复建库或重复加题。
+ */
+internal object MigrationV13V14 {
+    val STATEMENTS: List<String> = listOf(
+        "ALTER TABLE `quiz_bank` ADD COLUMN `boundCourseName` TEXT",
+        "ALTER TABLE `quiz_bank` ADD COLUMN `sourceKey` TEXT",
+        "ALTER TABLE `quiz_bank` ADD COLUMN `sourceUrl` TEXT",
+        "CREATE INDEX IF NOT EXISTS `index_quiz_bank_sourceKey` ON `quiz_bank` (`ownerUserId`, `sourceKey`)",
+        "ALTER TABLE `quiz_question` ADD COLUMN `sourceKey` TEXT",
+        "CREATE INDEX IF NOT EXISTS `index_quiz_question_sourceKey` ON `quiz_question` (`bankId`, `sourceKey`)",
+    )
+}
+
 @Database(
     entities = [
         LocalEntry::class,
@@ -508,7 +527,7 @@ internal object MigrationV12V13 {
         QuizImportBatch::class,
         QuizShare::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class CampusLinkDatabase : RoomDatabase() {
@@ -634,6 +653,13 @@ abstract class CampusLinkDatabase : RoomDatabase() {
             }
         }
 
+        /** v13 → v14：题库绑定课程列 + 自动生成题库/题目的稳定来源标识列；旧数据保留 */
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MigrationV13V14.STATEMENTS.forEach(db::execSQL)
+            }
+        }
+
         @Volatile
         private var instance: CampusLinkDatabase? = null
 
@@ -649,7 +675,7 @@ abstract class CampusLinkDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12, MIGRATION_12_13,
+                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

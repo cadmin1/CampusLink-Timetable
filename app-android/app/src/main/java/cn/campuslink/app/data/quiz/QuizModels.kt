@@ -39,7 +39,19 @@ data class QuizQuestionModel(
 
     val typeLabel: String
         get() = quizTypeLabel(type)
+
+    /**
+     * 是否没有标准答案：界面统一显示「暂无标准答案」，练习时只作答不判对错。
+     *
+     * 只有图片答案的题（例如学习通里「正确答案」是一张图片）不算没有答案，
+     * 界面会把 answerImages 作为参考答案展示，所以这里只看文字答案。
+     */
+    val hasNoStandardAnswer: Boolean
+        get() = answers.none { it.isNotBlank() } && answerImages.isEmpty()
 }
+
+/** 无标准答案时的统一占位文案 */
+const val NO_STANDARD_ANSWER = "暂无标准答案"
 
 fun quizTypeLabel(type: String): String = when (type) {
     QuizQuestion.SINGLE -> "单选题"
@@ -58,6 +70,8 @@ data class QuizQuestionSnapshot(
     val options: List<QuizOption> = emptyList(),
     val answers: List<String> = emptyList(),
     val analysis: String? = null,
+    val images: List<String> = emptyList(),
+    val answerImages: List<String> = emptyList(),
 )
 
 /** 云端公共题库目录项（GET /public/v1/banks） */
@@ -181,6 +195,8 @@ object QuizCodec {
             options = question.options,
             answers = question.answers,
             analysis = question.analysis,
+            images = question.images,
+            answerImages = question.answerImages,
         ),
     )
 
@@ -212,6 +228,7 @@ fun QuizQuestionModel.toEntity(
     syncState: String,
     createdAt: Long = System.currentTimeMillis(),
     updatedAt: Long = System.currentTimeMillis(),
+    sourceKey: String? = null,
 ): QuizQuestion = QuizQuestion(
     questionId = questionId,
     bankId = bankId,
@@ -230,6 +247,7 @@ fun QuizQuestionModel.toEntity(
     createdAt = createdAt,
     updatedAt = updatedAt,
     syncState = syncState,
+    sourceKey = sourceKey,
 )
 
 /** 答题结果汇总 */
