@@ -10,7 +10,7 @@
 - `esa/functions/api.js`：单文件零依赖，模拟 Supabase 协议子集
   （GoTrue + PostgREST），App 端零改动
 - `esa/test/protocol-test.mjs`：54 项协议测试全绿（本地 mock）
-- 真实部署：函数 `campuslink-api`、KV 命名空间 `campuslink`、
+- 真实部署：函数 `<ROUTINE_NAME>`、KV 命名空间 `<KV_NAMESPACE>`、
   域名 `api.example.edu`（路由规则 `(http.host eq "api.example.edu")`）
 - 真机验证：注册成功、登录成功、加课并同步成功（0 待同步）
 
@@ -93,7 +93,7 @@
 
 ## 当前线上状态
 
-- 函数 `campuslink-api` 已发布到生产环境，域名 `api.example.edu` 可访问
+- 函数 `<ROUTINE_NAME>` 已发布到生产环境，域名 `api.example.edu` 可访问
 - 注册/上传可用，但**跨设备拉取不可靠**，不建议正式使用
 - 如需下线：删除路由 + 删除关联 DNS 记录 + 删除函数即可
   （脚本见 `scripts/teardown-esa.md`）

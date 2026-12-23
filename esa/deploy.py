@@ -40,7 +40,7 @@ import sys
 import urllib.request
 import uuid
 
-ROUTINE = "campuslink-api"
+ROUTINE = os.environ.get("ROUTINE_NAME", "").strip() or "campuslink-api"
 ENDPOINT = "esa.cn-hangzhou.aliyuncs.com"
 
 FUNCTIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "functions")

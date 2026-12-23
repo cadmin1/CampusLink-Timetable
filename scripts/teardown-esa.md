@@ -13,7 +13,7 @@ from alibabacloud_tea_openapi import models as open_api_models
 SITE_ID = int(os.environ["ESA_SITE_ID"])          # 站点 ID
 ROUTE_CONFIG_ID = int(os.environ["ESA_ROUTE_ID"])  # 路由 ConfigId
 RECORD_ID = int(os.environ["ESA_RECORD_ID"])       # DNS 记录 ID
-ROUTINE = "campuslink-api"
+ROUTINE = "<ROUTINE_NAME>"
 
 c = Client(open_api_models.Config(
     access_key_id=os.environ["ALIYUN_AK_ID"],

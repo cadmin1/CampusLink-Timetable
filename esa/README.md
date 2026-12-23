@@ -4,9 +4,9 @@
 Supabase 的协议子集（GoTrue + PostgREST），**App 端零改动**，只换域名。
 
 - 线上地址：`https://api.example.edu`
-- 函数：`campuslink-api`（ESA 边缘函数，生产环境已发布）
+- 函数：`<ROUTINE_NAME>`（ESA 边缘函数，生产环境已发布）
 - 存储：OSS 桶 `<OSS_BUCKET>`（私有，杭州）
-- 权限：RAM 子账号 `campuslink-edge`，只允许该桶的 Get/Put/Head
+- 权限：RAM 子账号 `<OSS_RAM_USER>`，只允许该桶的 Get/Put/Head
 
 ## 为什么不是边缘存储（EdgeKV）
 
