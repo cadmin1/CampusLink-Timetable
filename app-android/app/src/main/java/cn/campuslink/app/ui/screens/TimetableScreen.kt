@@ -308,13 +308,17 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
                 },
             )
 
-            // 轻量下节课条（高度压缩，不抢首屏）
-            NextClassBar(
-                entries = state.entries,
-                schedule = state.schedule,
-                firstMonday = firstMonday,
-                onClick = { entry -> detail = entry },
-            )
+            // Bento 概览模块：今天节数 / 本周节数 / 下节课（融合原来的下节课条，信息更有层次）
+            if (state.entries.isNotEmpty()) {
+                BentoOverview(
+                    todayBlocks = todayBlocks,
+                    weekBlocksCount = weekBlocks.values.sumOf { it.size },
+                    entries = state.entries,
+                    schedule = state.schedule,
+                    firstMonday = firstMonday,
+                    onClick = { entry -> detail = entry },
+                )
+            }
 
             // 放假调课提醒。只在"有课被冲掉"时出现，平时完全不占地方 ——
             // 它和常驻的说明性横幅不同：内容每周都在变，而且是**要用户做事**的。

@@ -282,11 +282,7 @@ private fun HeroIdentityCard(vm: AppViewModel, state: UiState, onOpenAccount: ()
         Modifier
             .fillMaxWidth()
             .clip(Tok.Radii.lgShape)
-            .background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    colors = listOf(AppColor.accent(), AppColor.accent().copy(alpha = 0.78f)),
-                ),
-            )
+            .background(AppColor.accent())
             .pressableClick(enabled = !isGuest, onClick = onOpenAccount, pressedScale = 0.98f)
             .padding(Tok.Space.xl),
     ) {

@@ -2,6 +2,7 @@ package cn.campuslink.app.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
@@ -242,24 +245,49 @@ internal fun TodayView(
                         }
                     }
                 } else {
-                    val groups = listOf(
-                        "上午" to blocks.filter { it.periodStart <= 4 },
-                        "下午" to blocks.filter { it.periodStart in 5..8 },
-                        "晚上" to blocks.filter { it.periodStart >= 9 },
-                    ).filter { it.second.isNotEmpty() }
-                    groups.forEach { (title, list) ->
-                        item(key = "grp-$title") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(title, style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.SemiBold), color = AppText.tertiary())
-                                Spacer(Modifier.width(8.dp))
-                                Box(Modifier.weight(1f).height(1.dp).background(AppColor.separator().copy(alpha = 0.4f)))
-                            }
+                    // 时间轴议程：贯穿左侧的时间竖线 + 每节课一个课程色圆点节点，正在上的课节点放大
+                    val sorted = blocks.sortedBy { it.periodStart }
+                    itemsIndexed(sorted, key = { _, b -> b.entry.entryId + "-" + b.periodStart }) { idx, b ->
+                        val accent = colorOf(b.entry.courseName)
+                        val ongoing = run {
+                            val start = schedule?.startAt(b.periodStart)
+                            val end = schedule?.endAt(b.periodEnd)
+                            val now = LocalTime.now()
+                            start != null && end != null && !now.isBefore(start) && now.isBefore(end)
                         }
-                        items(list, key = { it.entry.entryId + "-" + it.periodStart }) { b ->
-                            TodayCard(b, schedule = schedule, onOpen = { onOpen(b) })
+                        val isFirst = idx == 0
+                        val isLast = idx == sorted.lastIndex
+                        val lineColor = AppColor.separator().copy(alpha = 0.55f)
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            // 时间轴列：用 drawBehind 画贯穿竖线（首项不画上半段、末项不画下半段）+ 圆点节点
+                            Box(
+                                Modifier
+                                    .width(26.dp)
+                                    .fillMaxHeight()
+                                    .drawBehind {
+                                        val cx = size.width / 2f
+                                        val dotY = 18.dp.toPx() + (if (ongoing) 12.dp.toPx() else 9.dp.toPx()) / 2f
+                                        val stroke = 2.dp.toPx()
+                                        if (!isFirst) drawLine(lineColor, androidx.compose.ui.geometry.Offset(cx, 0f), androidx.compose.ui.geometry.Offset(cx, dotY), stroke)
+                                        if (!isLast) drawLine(lineColor, androidx.compose.ui.geometry.Offset(cx, dotY), androidx.compose.ui.geometry.Offset(cx, size.height), stroke)
+                                    },
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .padding(top = 18.dp)
+                                        .size(if (ongoing) 12.dp else 9.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                        .border(2.dp, AppColor.page(), CircleShape),
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                TodayCard(b, schedule = schedule, onOpen = { onOpen(b) })
+                            }
                         }
                     }
                 }
@@ -554,6 +582,147 @@ internal fun HolidayNotice(
  * 「正在上课 · 还剩 26 分钟」/「下节课 · 8 小时后」/「明天 · 第 3-5 节」。
  * 颜色沿用课程色，和周视图的课程块是同一套语言 —— 一眼就能对上。
  */
+/**
+ * Bento 风格课程概览模块：3 个不等宽模块卡 —— 今天节数 / 本周节数 / 下节课信息。
+ * 信息密度高但有层次（大数字 + 小标签 + 课程色块），替代原来单独一条下节课卡。
+ */
+@Composable
+internal fun BentoOverview(
+    todayBlocks: List<CourseBlock>,
+    weekBlocksCount: Int,
+    entries: List<LocalEntry>,
+    schedule: PeriodSchedule?,
+    firstMonday: LocalDate?,
+    onClick: (LocalEntry) -> Unit,
+) {
+    var nowTick by remember { mutableStateOf(java.time.LocalDateTime.now()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                nowTick = java.time.LocalDateTime.now()
+            }
+        }
+    }
+    val next = remember(entries, schedule, firstMonday, nowTick) {
+        ClassReminderPlanner.nextClassAfter(entries, schedule, firstMonday, nowTick)
+    }
+    val dark = isSystemInDarkTheme()
+    val accent = next?.let { colorOf(it.courseName) } ?: AppColor.accent()
+    val nextLabel = next?.let {
+        when {
+            it.inClass -> "正在上课"
+            it.date == LocalDate.now() -> "下节课"
+            it.date == LocalDate.now().plusDays(1) -> "明天"
+            else -> "周" + TermCalendar.dayLabel(it.date.dayOfWeek.value)
+        }
+    }
+    val nextRight = next?.let {
+        when {
+            it.inClass && it.minutesLeft != null -> "还剩 ${it.minutesLeft} 分钟"
+            it.minutesUntil != null -> humanizeUntil(it.minutesUntil)
+            else -> null
+        }
+    }
+    val nextMeta = next?.let {
+        buildString {
+            if (it.startTime != null && it.endTime != null) append(it.startTime).append("–").append(it.endTime)
+            else {
+                append("第 ").append(it.periodStart)
+                if (it.periodEnd > it.periodStart) append("-").append(it.periodEnd)
+                append(" 节")
+            }
+            it.classroom?.takeIf { c -> c.isNotBlank() }?.let { append(" · ").append(it) }
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Tok.Space.page, vertical = Tok.Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+    ) {
+        // 今日节数模块
+        Surface(
+            modifier = Modifier.weight(0.9f),
+            shape = RoundedCornerShape(18.dp),
+            color = AppColor.surface(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.45f)),
+        ) {
+            Column(Modifier.padding(horizontal = Tok.Space.md, vertical = Tok.Space.md)) {
+                Text(
+                    "${todayBlocks.size}",
+                    style = Tok.TypeScale.title.copy(fontSize = 24.sp, lineHeight = 28.sp, fontFeatureSettings = "tnum"),
+                    color = AppText.primary(),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text("今天课程", style = Tok.TypeScale.micro, color = AppText.secondary(), maxLines = 1)
+            }
+        }
+        // 本周节数模块
+        Surface(
+            modifier = Modifier.weight(0.9f),
+            shape = RoundedCornerShape(18.dp),
+            color = AppColor.surface(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.45f)),
+        ) {
+            Column(Modifier.padding(horizontal = Tok.Space.md, vertical = Tok.Space.md)) {
+                Text(
+                    "$weekBlocksCount",
+                    style = Tok.TypeScale.title.copy(fontSize = 24.sp, lineHeight = 28.sp, fontFeatureSettings = "tnum"),
+                    color = AppText.primary(),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text("本周课程", style = Tok.TypeScale.micro, color = AppText.secondary(), maxLines = 1)
+            }
+        }
+        // 下节课模块（更宽、带课程色）
+        Surface(
+            modifier = Modifier
+                .weight(1.9f)
+                .then(
+                    if (next != null) {
+                        Modifier.pressableClick(
+                            onClick = { entries.firstOrNull { it.entryId == next.entryId }?.let(onClick) },
+                            pressedScale = 0.98f,
+                        )
+                    } else Modifier,
+                ),
+            shape = RoundedCornerShape(18.dp),
+            color = if (next != null) CoursePalette.background(accent, dark) else AppColor.surface(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, if (next != null) accent.copy(alpha = 0.35f) else AppColor.separator().copy(alpha = 0.45f)),
+        ) {
+            Column(Modifier.padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        nextLabel ?: "暂无课程",
+                        style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (next != null) CoursePalette.text(accent, AppColor.surface(), dark) else AppText.tertiary(),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    nextRight?.let {
+                        Text(it, style = Tok.TypeScale.micro, color = AppText.secondary(), maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    next?.courseName ?: "今天没有更多课了",
+                    style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (next != null) CoursePalette.text(accent, AppColor.surface(), dark) else AppText.secondary(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (nextMeta != null) {
+                    Text(nextMeta, style = Tok.TypeScale.micro, color = AppText.secondary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+
 @Composable
 internal fun NextClassBar(
     entries: List<LocalEntry>,
