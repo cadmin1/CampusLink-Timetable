@@ -32,6 +32,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -191,6 +195,99 @@ private val DATE_ROW_HEIGHT = 20.dp
 
 /** 轨道本身的高度 */
 private val RAIL_HEIGHT = Tok.Space.lg
+
+/**
+ * 待办页专用：竖向、可滚动的任务行列表（替代横向时间轴）。
+ * 横向时间轴在 360dp 屏上会被截断且难以比较，竖向列表每行完整显示标题、课程与截止时间。
+ */
+@Composable
+internal fun LearnTaskList(
+    tasks: List<ChaoxingTask>,
+    onOpen: (ChaoxingTask) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val now = remember { LocalDateTime.now() }
+    val pending = remember(tasks) { tasks.filter { it.pending } }
+    val ordered = remember(pending) {
+        pending
+            .map { it to parseDeadline(it.deadline) }
+            .sortedWith(compareBy({ (_, d) -> d == null }, { (_, d) -> d }))
+    }
+    if (ordered.isEmpty()) return
+
+    Column(modifier.fillMaxWidth()) {
+        ordered.forEachIndexed { index, (task, deadline) ->
+            val accent = slotAccent(task, deadline, now)
+            val urgent = deadline != null && !deadline.isAfter(now.plusHours(24))
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressableClick(onClick = { onOpen(task) }, pressedScale = 0.99f),
+                shape = Tok.Radii.mdShape,
+                color = AppColor.surface(),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .width(4.dp)
+                            .height(36.dp)
+                            .background(accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp)),
+                    )
+                    Spacer(Modifier.width(Tok.Space.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            task.title.ifBlank { "未命名作业" },
+                            style = Tok.TypeScale.body.copy(fontWeight = FontWeight.Medium),
+                            color = AppText.primary(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                task.courseName.ifBlank { "未知课程" },
+                                style = Tok.TypeScale.caption,
+                                color = AppText.secondary(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (deadline != null) {
+                                Text(" · ", style = Tok.TypeScale.caption, color = AppText.tertiary())
+                                Text(
+                                    "%d月%d日 %02d:%02d".format(deadline.monthValue, deadline.dayOfMonth, deadline.hour, deadline.minute),
+                                    style = Tok.TypeScale.caption.copy(fontFeatureSettings = "tnum"),
+                                    color = if (urgent) accent else AppText.secondary(),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(Tok.Space.sm))
+                    if (urgent) {
+                        Box(
+                            Modifier
+                                .background(accent.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("紧急", style = Tok.TypeScale.micro, color = accent)
+                        }
+                    }
+                    Icon(
+                        Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = AppText.tertiary(),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (index != ordered.lastIndex) Spacer(Modifier.height(Tok.Space.xs))
+        }
+    }
+}
 
 /**
  * 学习通的作业/考试，排成一条**横向**时间轴。

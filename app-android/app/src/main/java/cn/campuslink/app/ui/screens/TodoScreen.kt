@@ -176,39 +176,37 @@ fun TodoScreen(
 
     Box(modifier.fillMaxSize().background(AppColor.page())) {
     Column(Modifier.fillMaxSize().background(AppColor.page())) {
-        // 顶栏：随列表滚动收缩
-        AppCollapsingHeader(
-            title = "待办",
-            subtitle = when {
-                // 「都清完了」只在**确实做完过事**时才成立。
-                // 一条待办都没有时说「都清完了」与空态的「还没有待办」自相矛盾 ——
-                // 用户会以为数据丢了。
-                openTotal > 0 -> "还有 $openTotal 件没做"
-                state.todos.isNotEmpty() || learnState.doneTasks.isNotEmpty() -> "都清完了"
-                else -> "还没有待办"
-            },
-            // derivedStateOf：折叠比例只在**结果变化时**才触发重组。
-            // 直接在 composition 里读 firstVisibleItemScrollOffset，每滚动一像素
-            // 都会重算一次标题 —— 而它只影响一个 0~1 的比例值。
-            collapseFraction = headerCollapse,
-            actions = {
-                onClose?.let {
-                    IconButton(onClick = it) {
-                        Icon(Icons.Rounded.Close, contentDescription = "关闭待办")
-                    }
-                }
-            },
-        )
-
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(
-                start = Tok.Space.lg, end = Tok.Space.lg,
-                top = Tok.Space.sm, bottom = 120.dp,
-            ),
+            contentPadding = PaddingValues(bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
         ) {
+            // 顶栏放进列表第一项：随内容一起滚走，避免遮挡下方内容
+            item(key = "todos-header") {
+                AppCollapsingHeader(
+                    title = "待办",
+                    subtitle = when {
+                        // 「都清完了」只在**确实做完过事**时才成立。
+                        // 一条待办都没有时说「都清完了」与空态的「还没有待办」自相矛盾 ——
+                        // 用户会以为数据丢了。
+                        openTotal > 0 -> "还有 $openTotal 件没做"
+                        state.todos.isNotEmpty() || learnState.doneTasks.isNotEmpty() -> "都清完了"
+                        else -> "还没有待办"
+                    },
+                    // derivedStateOf：折叠比例只在**结果变化时**才触发重组。
+                    // 直接在 composition 里读 firstVisibleItemScrollOffset，每滚动一像素
+                    // 都会重算一次标题 —— 而它只影响一个 0~1 的比例值。
+                    collapseFraction = headerCollapse,
+                    actions = {
+                        onClose?.let {
+                            IconButton(onClick = it) {
+                                Icon(Icons.Rounded.Close, contentDescription = "关闭待办")
+                            }
+                        }
+                    },
+                )
+            }
             // 空态：学习通未登录（或没有数据）且个人待办为空 → 单张居中引导卡，避免多段小标题+空卡片堆砌
             val chaoxingEmpty = !learnState.loggedIn || (learnState.tasks.isEmpty() && learnState.doneTasks.isEmpty())
             if (state.todos.isEmpty() && chaoxingEmpty && !learnState.refreshing) {
@@ -586,23 +584,21 @@ private fun ChaoxingSection(
         }
 
         if (!state.loggedIn) {
-            // 未登录学习通：白底卡片承载图标 + 说明 + 内嵌登录按钮，不再是窄横条
+            // 未登录学习通：竖向引导卡（图标 → 文案 → 通栏主按钮），不再是挤在一起的横条
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = Tok.Radii.lgShape,
                 color = AppColor.surface(),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.35f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.6f)),
             ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(Tok.Space.lg),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Tok.Space.lg, vertical = Tok.Space.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(18.dp))
                             .background(AppColor.accentSubtle()),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -610,25 +606,35 @@ private fun ChaoxingSection(
                             Icons.Rounded.School,
                             contentDescription = null,
                             tint = AppColor.accent(),
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
-                    Spacer(Modifier.width(Tok.Space.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "同步学习通作业",
-                            style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold),
-                            color = AppText.primary(),
-                        )
-                        Spacer(Modifier.height(Tok.Space.xxs))
-                        Text(
-                            "自动汇总作业、考试截止时间与分数",
-                            style = Tok.TypeScale.caption,
-                            color = AppText.secondary(),
-                        )
-                    }
-                    Spacer(Modifier.width(Tok.Space.sm))
-                    AppButton(text = "登录", onClick = onLogin, kind = AppButtonKind.Secondary)
+                    Spacer(Modifier.height(Tok.Space.md))
+                    Text(
+                        "同步学习通作业",
+                        style = Tok.TypeScale.headline,
+                        color = AppText.primary(),
+                    )
+                    Spacer(Modifier.height(Tok.Space.xs))
+                    Text(
+                        "登录后自动汇总作业、考试截止时间与课程分数",
+                        style = Tok.TypeScale.callout,
+                        color = AppText.secondary(),
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(Tok.Space.lg))
+                    AppButton(
+                        text = "登录学习通",
+                        onClick = onLogin,
+                        kind = AppButtonKind.Primary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(Tok.Space.xs))
+                    Text(
+                        "只读取作业与成绩，不会修改学习通数据",
+                        style = Tok.TypeScale.micro,
+                        color = AppText.tertiary(),
+                    )
                 }
             }
             return@Column
@@ -690,13 +696,10 @@ private fun ChaoxingSection(
             return@Column
         }
 
-        // 横向时间轴：一屏三格。
-        // 左右留白传 0 —— 宿主是待办页的 LazyColumn，它自己已经有 16dp 边距了，
-        // 这里再留一遍会让这一段比同页其他行多缩进一倍。
-        LearnTimelineStrip(
+        // 竖向任务列表：每行完整显示标题、课程与截止时间（横向时间轴在小屏上会被截断）
+        LearnTaskList(
             tasks = state.tasks.map { it.toEntity() },
             onOpen = onOpen,
-            horizontalPadding = 0.dp,
         )
 
         // 章节任务点：作业有截止时间能排在轴上，任务点没有 ——
