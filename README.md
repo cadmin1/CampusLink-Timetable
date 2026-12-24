@@ -205,7 +205,7 @@ python3 esa/deploy.py
 node esa/test/protocol-test.mjs
 ```
 
-> 密钥只存在于部署环境与本地 `local.properties`，**不进仓库**。客户端 APK 里只有 `SUPABASE_URL` 与设计上公开的 `SUPABASE_ANON_KEY`（数据隔离靠 RLS）。
+> 密钥文件与口令（`local.properties`、签名 keystore、服务端 `.env`）只存在于本地或部署环境，**不进源码仓库**。GitHub Release 成品 APK 内置 `SUPABASE_URL` 与设计上公开的 `SUPABASE_ANON_KEY`（匿名客户端 key，数据隔离靠数据库 RLS 与后端权限控制），因此成品安装后公共题库与云同步可直接使用。
 
 ---
 
