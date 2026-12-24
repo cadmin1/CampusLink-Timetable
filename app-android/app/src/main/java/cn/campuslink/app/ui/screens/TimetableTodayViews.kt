@@ -743,51 +743,144 @@ internal fun NextClassBar(
 
 @Composable
 internal fun EmptyTimetable(onAdd: () -> Unit, onImport: () -> Unit) {
+    val paletteNames = listOf("高等数学", "线性代数", "数据结构", "大学英语", "操作系统", "计算机网络")
     Column(
         Modifier
             .fillMaxSize()
-            .padding(Tok.Space.xxl),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Tok.Space.lg, vertical = Tok.Space.lg),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(AppColor.accent().copy(alpha = 0.09f)),
-            contentAlignment = Alignment.Center,
+        androidx.compose.material3.Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Tok.Space.md),
+            shape = RoundedCornerShape(28.dp),
+            color = AppColor.surface(),
+            shadowElevation = 2.dp,
         ) {
-            Text("📚", fontSize = 36.sp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Tok.Space.xl, vertical = Tok.Space.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // 迷你周课表插画 + 中央导入徽标（课程色板配色，避免 emoji 廉价感）
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(168.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(AppColor.inset().copy(alpha = 0.55f))
+                        .padding(14.dp),
+                ) {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            repeat(5) { i ->
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(16.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(cn.campuslink.app.ui.theme.CoursePalette.hueOf(paletteNames[i], dark = false).copy(alpha = 0.4f)),
+                                )
+                            }
+                        }
+                        val activeMap = listOf(
+                            listOf(true, false, true, false, true),
+                            listOf(false, true, false, true, false),
+                            listOf(true, true, false, false, true),
+                        )
+                        repeat(3) { row ->
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                for (col in 0 until 5) {
+                                    val on = activeMap[row][col]
+                                    val hue = cn.campuslink.app.ui.theme.CoursePalette.hueOf(paletteNames[(col + row * 2) % paletteNames.size], dark = false)
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (on) hue.copy(alpha = 0.38f) else AppColor.surface())
+                                            .border(
+                                                1.dp,
+                                                if (on) hue.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent,
+                                                RoundedCornerShape(7.dp),
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(62.dp)
+                            .clip(CircleShape)
+                            .background(AppColor.accent()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.UploadFile,
+                            contentDescription = null,
+                            tint = AppColor.onAccent(),
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(Tok.Space.xl))
+                Text(
+                    "还没有课表",
+                    style = Tok.TypeScale.display.copy(fontSize = 23.sp),
+                    color = AppText.primary(),
+                )
+                Spacer(Modifier.height(Tok.Space.sm))
+                Text(
+                    "把学校导出的课表文件放进来，几秒钟就能排好一学期的课",
+                    style = Tok.TypeScale.callout,
+                    color = AppText.secondary(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(Tok.Space.md))
+                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                    listOf("PDF 课表", "Excel (.xlsx)", "CSV 文本").forEach { tag ->
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(AppColor.accentSubtle())
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(tag, style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium), color = AppColor.accent())
+                        }
+                    }
+                }
+                Spacer(Modifier.height(Tok.Space.xl))
+                AppButton(
+                    text = "导入课表文件",
+                    onClick = onImport,
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = AppButtonKind.Primary,
+                )
+                Spacer(Modifier.height(Tok.Space.sm))
+                AppButton(
+                    text = stringResource(R.string.guest_add_first_course),
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = AppButtonKind.Secondary,
+                )
+                Spacer(Modifier.height(Tok.Space.md))
+                Text(
+                    "文件只在本机解析，不上传服务器 · 无需注册账号",
+                    style = Tok.TypeScale.caption,
+                    color = AppText.tertiary(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
         }
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "还没有课程",
-            style = Tok.TypeScale.title,
-        )
-        Spacer(Modifier.height(Tok.Space.sm))
-        Text(
-            "学校导出 PDF 也能直接用，解析在本机完成",
-            style = Tok.TypeScale.caption,
-            color = AppText.secondary(),
-        )
-        Spacer(Modifier.height(26.dp))
-        AppButton(
-            text = "导入课表文件",
-            onClick = onImport,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        AppButton(
-            text = stringResource(R.string.guest_add_first_course),
-            onClick = onAdd,
-            kind = AppButtonKind.Text,
-        )
-        Spacer(Modifier.height(Tok.Space.lg))
-        Text(
-            "不需要注册，课表保存在本机",
-            style = Tok.TypeScale.micro,
-            color = AppText.secondary().copy(alpha = 0.8f),
-        )
+        Spacer(Modifier.height(Tok.Space.xl))
     }
 }
 

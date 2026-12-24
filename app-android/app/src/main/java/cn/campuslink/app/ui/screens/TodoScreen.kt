@@ -78,6 +78,7 @@ import cn.campuslink.app.ui.theme.AppTextField
 import cn.campuslink.app.ui.theme.AppDialog
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -173,8 +174,8 @@ fun TodoScreen(
     // learnState.tasks 里已经只有未完成的了（DAO 的 observePending 就是按 pending 过滤的）
     val openTotal = open.size + learnState.tasks.size
 
-    Box(modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().background(AppColor.page())) {
+    Column(Modifier.fillMaxSize().background(AppColor.page())) {
         // 顶栏：随列表滚动收缩
         AppCollapsingHeader(
             title = "待办",
@@ -234,6 +235,19 @@ fun TodoScreen(
                     EmptyTodos(onAdd = { editing = null; editorOpen = true })
                 }
             } else {
+                item(key = "my-todos-section") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = Tok.Space.xs, top = Tok.Space.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(AppColor.success().copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("记", style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.Bold), color = AppColor.success()) }
+                        Spacer(Modifier.width(Tok.Space.sm))
+                        Text("我的待办", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
+                    }
+                }
                 groups.forEach { (label, list) ->
                     item(key = "header-$label") { GroupHeader(label, list.size) }
                     items(list, key = { it.todoId }) { todo ->
@@ -497,17 +511,28 @@ private fun ChaoxingSection(
     /** 点开某门课的官方综合成绩 */
     onOpenCourseGrade: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        // 顶部一条：标题 + 刷新 / 退出。
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+        // 顶部一行：来源标题 + 刷新 / 退出
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Tok.Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(AppColor.accentSubtle()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("学", style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.Bold), color = AppColor.accent())
+            }
+            Spacer(Modifier.width(Tok.Space.sm))
             Text(
-                "学习通",
-                style = Tok.TypeScale.micro,
-                fontWeight = FontWeight.SemiBold,
-                color = AppText.secondary(),
+                "学习通作业与考试",
+                style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
+                color = AppText.primary(),
                 modifier = Modifier.weight(1f),
             )
             if (state.refreshing) {
@@ -552,25 +577,50 @@ private fun ChaoxingSection(
         }
 
         if (!state.loggedIn) {
-            // 没登录：不登录也能用这一页，所以只给一条窄提示，不抢整屏
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(
-                        AppColor.accentSubtle(),
-                        Tok.Radii.mdShape,
-                    )
-                    .padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
+            // 未登录学习通：白底卡片承载图标 + 说明 + 内嵌登录按钮，不再是窄横条
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = Tok.Radii.lgShape,
+                color = AppColor.surface(),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.35f)),
             ) {
-                Text(
-                    "登录学习通，把作业和考试也汇总到这里",
-                    style = Tok.TypeScale.caption,
-                    color = AppText.secondary(),
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(Tok.Space.sm))
-                AppButton(text = "登录", onClick = onLogin)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(Tok.Space.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AppColor.accentSubtle()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = AppColor.accent(),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(Tok.Space.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "同步学习通作业",
+                            style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+                            color = AppText.primary(),
+                        )
+                        Spacer(Modifier.height(Tok.Space.xxs))
+                        Text(
+                            "自动汇总作业、考试截止时间与分数",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.secondary(),
+                        )
+                    }
+                    Spacer(Modifier.width(Tok.Space.sm))
+                    AppButton(text = "登录", onClick = onLogin, kind = AppButtonKind.Secondary)
+                }
             }
             return@Column
         }
@@ -594,15 +644,40 @@ private fun ChaoxingSection(
                     color = AppText.tertiary(),
                 )
             }
-            Text(
-                if (state.doneTasks.isEmpty()) {
-                    "学习通里现在没有要交的东西。点刷新可以再读一次。"
-                } else {
-                    "学习通的作业都交完了。"
-                },
-                style = Tok.TypeScale.caption,
-                color = AppText.tertiary(),
-            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = Tok.Radii.lgShape,
+                color = AppColor.surface(),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(Tok.Space.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(AppColor.success().copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.TaskAlt, contentDescription = null, tint = AppColor.success(), modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(Tok.Space.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (state.doneTasks.isEmpty()) "学习通暂无待交作业" else "学习通的作业都交完了",
+                            style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+                            color = AppText.primary(),
+                        )
+                        Text(
+                            if (state.refreshing) "正在同步中…" else "点右上角「刷新」重新读取学习通",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.secondary(),
+                        )
+                    }
+                }
+            }
             return@Column
         }
 
@@ -882,45 +957,73 @@ private fun TodoRow(
 
 @Composable
 private fun EmptyTodos(onAdd: () -> Unit) {
-    // 现在它是 LazyColumn 里的一个 item，不再是整屏 —— 所以不能 fillMaxSize()：
-    // 那样它会撑到无限高，把整页顶没。用 wrapContentHeight + 内边距。
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = Tok.Space.xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(top = Tok.Space.md, bottom = Tok.Space.md),
     ) {
-        Box(
+        Row(
             Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(AppColor.accent().copy(alpha = 0.09f)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(horizontal = Tok.Space.xs, vertical = Tok.Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Rounded.TaskAlt,
-                contentDescription = null,
-                tint = AppColor.accent(),
-                modifier = Modifier.size(38.dp),
-            )
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(AppColor.success().copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("记", style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.Bold), color = AppColor.success())
+            }
+            Spacer(Modifier.width(Tok.Space.sm))
+            Text("我的待办", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
         }
-        Spacer(Modifier.height(Tok.Space.lg))
-        Text("还没有待办", style = Tok.TypeScale.title, color = AppText.primary())
-        Spacer(Modifier.height(Tok.Space.sm))
-        Text(
-            "作业、报告、要还的书都可以记在这里",
-            style = Tok.TypeScale.caption,
-            color = AppText.tertiary(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Text(
-            "会一起显示在课表上",
-            style = Tok.TypeScale.caption,
-            color = AppText.tertiary(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Spacer(Modifier.height(Tok.Space.xl))
-        AppButton(text = "新建待办", onClick = onAdd)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = Tok.Radii.lgShape,
+            color = AppColor.surface(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.35f)),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Tok.Space.xl, vertical = Tok.Space.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(AppColor.success().copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.TaskAlt,
+                        contentDescription = null,
+                        tint = AppColor.success(),
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+                Spacer(Modifier.height(Tok.Space.lg))
+                Text("今天还没有待办事项", style = Tok.TypeScale.title.copy(fontSize = 18.sp), color = AppText.primary())
+                Spacer(Modifier.height(Tok.Space.sm))
+                Text(
+                    "记下作业、报告或生活琐事，支持提醒并显示在课表上",
+                    style = Tok.TypeScale.callout,
+                    color = AppText.secondary(),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(Tok.Space.xl))
+                AppButton(
+                    text = "＋ 新建一条待办",
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = AppButtonKind.Primary,
+                )
+            }
+        }
     }
 }
 
