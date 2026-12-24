@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -252,6 +253,8 @@ private fun AppNavGraph(
     // Tab 之间是"同层切换"，没有方向 —— 用 fade-through；
     // 进二级页是"叠了一层"，有方向 —— 用水平位移。
     // 用一个 lambda 同时判断两端，避免给每个路由重复写转场。
+    // 待办 Tab 的小圆点：只要还有未完成的个人待办就亮
+    val hasTodoDot = uiState.todos.any { !it.done }
     fun bothTabs(a: androidx.navigation.NavBackStackEntry?, b: androidx.navigation.NavBackStackEntry?): Boolean =
         Routes.isTab(a?.destination?.route) && Routes.isTab(b?.destination?.route)
 
@@ -278,12 +281,12 @@ private fun AppNavGraph(
         popExitTransition = { AppTransitions.popExit(reduceMotion) },
     ) {
         composable(Routes.TIMETABLE) {
-            TabScaffold(currentRoute, nav) { padding ->
-                TimetableScreen(vm, uiState, Modifier.padding(padding))
+            TabScaffold(currentRoute, nav, hasTodoDot) { padding ->
+                TimetableScreen(vm, uiState, Modifier.padding(padding).tabContentInsets())
             }
         }
         composable(Routes.TODOS) {
-            TabScaffold(currentRoute, nav) { padding ->
+            TabScaffold(currentRoute, nav, hasTodoDot) { padding ->
                 // 学习通的作业/考试和用户自己记的待办在同一页：
                 // 上层是学习通抓的（横向时间轴），下层是自己写的（按日期分组）。
                 val learnVm: LearnViewModel = viewModel(factory = LearnViewModel.factory(appCapture))
@@ -291,7 +294,7 @@ private fun AppNavGraph(
                     vm = vm,
                     state = uiState,
                     learnVm = learnVm,
-                    modifier = Modifier.padding(padding),
+                    modifier = Modifier.padding(padding).tabContentInsets(),
                     onClose = null,
                     onGenerateBank = { task ->
                         quizVm.requestGenerateFor(task)
@@ -301,18 +304,18 @@ private fun AppNavGraph(
             }
         }
         composable(Routes.MINE) {
-            TabScaffold(currentRoute, nav) { padding ->
+            TabScaffold(currentRoute, nav, hasTodoDot) { padding ->
                 MineScreen(
                     vm = vm,
                     state = uiState,
-                    modifier = Modifier.padding(padding),
+                    modifier = Modifier.padding(padding).tabContentInsets(),
                     onOpenReminder = { nav.navigate(Routes.REMINDER) { launchSingleTop = true } },
                     onOpenAccount = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
                 )
             }
         }
         composable(Routes.QUIZ) {
-            TabScaffold(currentRoute, nav) { padding ->
+            TabScaffold(currentRoute, nav, hasTodoDot) { padding ->
                 // 登录态变化时把云端刷题数据拉下来（换设备登录后的恢复）
                 LaunchedEffect(uiState.role, uiState.account) {
                     if (uiState.role == UserRole.LOGGED_IN) quizVm.onLoginPull()
@@ -593,24 +596,39 @@ private fun SyncRouteWithState(
     }
 }
 
-/** 一级页外壳：底部导航 + 系统栏内边距 */
+/**
+ * 一级页外壳：底部导航 + 系统栏内边距。
+ *
+ * `contentWindowInsets = WindowInsets(0, 0, 0, 0)`：默认 Scaffold 会把状态栏和
+ * 导航栏内边距一起塞进 padding —— 状态栏高度在底部没问题，但**顶部**状态栏
+ * 同样被加进 padding，导致内容整体下移、顶部标题与系统时间重叠（实测）。
+ * 这里把窗口内边距全部置零，只保留我们自己的底栏（底栏内部自带 navigationBarsPadding），
+ * 顶部状态栏由 ChromeInsets 统一交给一级页面处理。
+ */
 @Composable
 private fun TabScaffold(
     currentRoute: String?,
     nav: NavHostController,
+    hasTodoDot: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             AppBottomBar(
                 currentRoute = currentRoute,
                 onSelect = { route -> nav.navigateToTab(route) },
+                hasTodoDot = hasTodoDot,
             )
         },
     ) { padding ->
         content(padding)
     }
 }
+
+/** 一级页面的系统栏安全区：顶部状态栏 + 底部导航栏 */
+private fun Modifier.tabContentInsets(): Modifier =
+    this.statusBarsPadding()
 
 /**
  * 切 Tab。
