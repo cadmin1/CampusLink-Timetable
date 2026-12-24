@@ -247,11 +247,6 @@ fun TodoScreen(
                         Modifier.fillMaxWidth().padding(start = Tok.Space.xs, top = Tok.Space.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(AppColor.success().copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("记", style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.Bold), color = AppColor.success()) }
-                        Spacer(Modifier.width(Tok.Space.sm))
                         Text("我的待办", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
                     }
                 }
@@ -527,16 +522,6 @@ private fun ChaoxingSection(
                 .padding(horizontal = Tok.Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(AppColor.accentSubtle()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("学", style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.Bold), color = AppColor.accent())
-            }
-            Spacer(Modifier.width(Tok.Space.sm))
             Text(
                 "学习通作业与考试",
                 style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
@@ -1035,16 +1020,6 @@ private fun EmptyTodos(onAdd: () -> Unit) {
                 .padding(horizontal = Tok.Space.xs, vertical = Tok.Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(AppColor.success().copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("记", style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.Bold), color = AppColor.success())
-            }
-            Spacer(Modifier.width(Tok.Space.sm))
             Text("我的待办", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
         }
         Surface(

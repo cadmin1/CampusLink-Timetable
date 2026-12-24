@@ -3,14 +3,18 @@ package cn.campuslink.app.ui.navigation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -126,15 +134,15 @@ private enum class TabItem(
 }
 
 /**
- * 底部导航（v8 · 内嵌书签导航）。
+ * 底部导航（v10 · 悬浮磨砂胶囊）。
  *
- * 书签样式回来，但这次内嵌在导航栏里、不向上探出 —— 不会压到内容：
- * - 整条 72dp 高，白底 + 顶部细分隔线，四个 Tab 等宽；
- * - 选中的 Tab 是一枚主色实底的「书签」（48×40dp 圆角 14dp 的方块 + 白色图标/文字），
- *   从底部向上滑动的弹簧动画（`indicatorFraction`），一眼可辨当前页；
- * - 书签上沿带一个 10×3dp 的浅主色小把手，像书签夹在页面上，但不越出导航栏边界；
+ * 一枚左右留白 14dp、距底 10dp 的圆角胶囊，浮在四个页面之上（不是通栏占位）：
+ * - 磨砂材质：半透明乳白 / 深蓝灰（随主题）+ 顶部一道高光 + 1dp 亮边 +
+ *   柔和投影，透出下方页面底色；用竖向渐变近似光学磨砂，避免 Compose 1.7
+ *   缺少 backdrop 采样时的生硬实色；
+ * - 选中项是一枚主色实底圆角书签块（横滑弹簧），图标与文字变白；
  * - 待办 Tab 图标右上角保留未完成圆点；
- * - 每项整列可点（72dp ≥ 48dp），带 `Role.Tab` + `selected` 语义。
+ * - 每项整列可点（热区 66dp ≥ 48dp），带 `Role.Tab` + `selected` 语义。
  */
 @Composable
 fun AppBottomBar(
@@ -146,106 +154,122 @@ fun AppBottomBar(
     val selectedIndex = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val reduceMotion = LocalReduceMotion.current
     val accent = AppColor.accent()
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(15.dp)
+    val dockShape = RoundedCornerShape(28.dp)
     val indicatorFraction by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = if (reduceMotion) tween(0) else Motion.gentle(),
-        label = "bookmarkSlide",
+        label = "floatingDockSlide",
     )
+    val darkTheme = isSystemInDarkTheme()
+    val glassTop = if (darkTheme) Color(0xFF27314D).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.86f)
+    val glassBottom = if (darkTheme) Color(0xFF1A2238).copy(alpha = 0.78f) else Color(0xFFF7F9FF).copy(alpha = 0.74f)
+    val glassEdge = if (darkTheme) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.90f)
+    val glassBrush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(glassTop, glassBottom))
 
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
-            .background(AppColor.raised())
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp)
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 顶部细分隔线，把导航和内容分开
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(Tok.Size.hairline)
-                .background(AppColor.separator().copy(alpha = 0.8f)),
-        )
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
+                .widthIn(max = 560.dp)
                 .height(66.dp)
-                .padding(horizontal = 8.dp)
                 .selectableGroup(),
         ) {
-            val itemWidth = maxWidth / items.size
-            // 书签把手：贴在选中块上沿之外 2dp，像夹在页面上的小标签（仍在导航栏内）
+            // 磨砂胶囊：阴影 + 半透明渐层 + 顶部高光 + 1dp 亮边
             Box(
                 Modifier
-                    .offset(x = itemWidth * indicatorFraction + itemWidth / 2 - 8.dp)
-                    .width(16.dp)
-                    .height(3.dp)
-                    .background(accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp)),
-            )
-            // 选中书签：跟随 indicatorFraction 横滑
-            Box(
-                Modifier
-                    .offset(x = itemWidth * indicatorFraction)
-                    .width(itemWidth)
-                    .fillMaxHeight()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .fillMaxSize()
                     .shadow(
-                        elevation = 6.dp,
-                        shape = cardShape,
-                        ambientColor = accent.copy(alpha = 0.28f),
-                        spotColor = accent.copy(alpha = 0.35f),
+                        elevation = 16.dp,
+                        shape = dockShape,
+                        ambientColor = Color.Black.copy(alpha = 0.10f),
+                        spotColor = Color.Black.copy(alpha = 0.18f),
                     )
-                    .background(accent, cardShape),
+                    .background(glassBrush, dockShape)
+                    .border(1.dp, glassEdge, dockShape),
             )
-            Row(
-                Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEach { item ->
-                    val selected = currentRoute == item.route
-                    val fg = if (selected) AppColor.onAccent() else AppText.secondary()
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(cardShape)
-                            .selectable(
-                                selected = selected,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Tab,
-                                onClick = { onSelect(item.route) },
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            Icon(
-                                item.icon,
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(21.dp),
-                            )
-                            if (item == TabItem.TODOS && hasTodoDot) {
-                                Box(
-                                    Modifier
-                                        .offset(x = 2.dp, y = (-1).dp)
-                                        .size(7.dp)
-                                        .background(
-                                            if (selected) AppColor.onAccent() else AppColor.warning(),
-                                            RoundedCornerShape(999.dp),
-                                        ),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(1.dp))
-                        Text(
-                            stringResource(item.labelRes),
-                            style = Tok.TypeScale.micro,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = fg,
-                            maxLines = 1,
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .padding(horizontal = 24.dp)
+                    .background(glassEdge.copy(alpha = 0.8f)),
+            )
+
+            // 内层：选中书签 + 四个 Tab
+            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp)) {
+                val itemWidth = maxWidth / items.size
+                Box(
+                    Modifier
+                        .offset(x = itemWidth * indicatorFraction)
+                        .width(itemWidth)
+                        .fillMaxHeight()
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = cardShape,
+                            ambientColor = accent.copy(alpha = 0.30f),
+                            spotColor = accent.copy(alpha = 0.38f),
                         )
+                        .background(accent, cardShape),
+                )
+                Row(
+                    Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items.forEach { item ->
+                        val selected = currentRoute == item.route
+                        val fg = if (selected) AppColor.onAccent() else AppText.primary()
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(cardShape)
+                                .selectable(
+                                    selected = selected,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(item.route) },
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = null,
+                                    tint = fg,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                                if (item == TabItem.TODOS && hasTodoDot) {
+                                    Box(
+                                        Modifier
+                                            .offset(x = 2.dp, y = (-1).dp)
+                                            .size(7.dp)
+                                            .background(
+                                                if (selected) AppColor.onAccent() else AppColor.warning(),
+                                                RoundedCornerShape(999.dp),
+                                            ),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                stringResource(item.labelRes),
+                                style = Tok.TypeScale.micro,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = fg,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

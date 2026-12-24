@@ -164,73 +164,44 @@ fun QuizHomeScreen(
     }
     val bankListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val accent = AppColor.accent()
-    var isDraggingSheet by remember { mutableStateOf(false) }
 
-    // ===================== 双层叠放（上滑逐渐覆盖）=====================
-    // 背景层：概览 + 入口，固定在底层；前景层：「我的题库」白色圆角面板，叠在上面。
-    // sheetOffset：面板顶边相对屏幕顶部的位置（0 = 完全覆盖吸顶，sheetHalf = 半开，sheetMax = 最低）。
-    // - 页面打开时停在「半开」：面板盖住下半屏，上方仍露出「刷题」概览，视觉上像一张二级页面叠在上面；
-    // - 手指上滑 → 面板跟手上移、背景同步缩小变淡，直到完全覆盖；
-    // - 手指下滑 → 面板回落，松手吸附到最近的档（半开 / 完全覆盖）。
+    // ===================== 浅层题库面板（上滑逐渐变清晰并覆盖）=====================
+    // 静止态：面板只在底部露出约 172dp 的「浅层」（半透明乳白，透出下方背景，看起来像叠了一层磨砂纸），
+    //         上半部分完整可见、可交互，不被遮挡。
+    // 上滑：面板跟手上升，透明度从 0.78 → 1.0 逐渐变清晰，背景轻微缩放退后，
+    //       直到面板吸顶、完全覆盖上半部分（此时成为完整的「我的题库」页面）。
+    // 下拉：面板回落，松手吸附到「静止浅层 / 完全覆盖」两档。
     val density = androidx.compose.ui.platform.LocalDensity.current
     var actualHpx by remember { mutableStateOf(0f) }
-    // 面板在「半开」档时的顶边位置：状态栏下方约 300dp
-    val halfTopDp = 300.dp
-    var sheetOffset by remember { mutableStateOf(0f) } // 0 = 完全覆盖（面板顶边在屏幕顶部）
-    val sheetMin = 0f
-    val sheetHalf = with(density) { halfTopDp.toPx() }
-    val sheetMax = actualHpx * 0.46f
-    // 嵌套滚动桥：面板内列表滚到「顶」之后剩余的上滑量 → 推着面板吸顶；在顶继续下滑 → 面板回落
-    val sheetNested = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-        override fun onPostScroll(
-            consumed: androidx.compose.ui.geometry.Offset,
-            available: androidx.compose.ui.geometry.Offset,
-            source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
-        ): androidx.compose.ui.geometry.Offset {
-            if (source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag) {
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-            val dy = available.y
-            if (dy < 0f && sheetOffset > sheetMin) {
-                // 继续上滑 → 面板吸顶
-                val delta = (-dy).coerceAtMost(sheetOffset - sheetMin)
-                if (delta > 0f) {
-                    sheetOffset -= delta
-                    return androidx.compose.ui.geometry.Offset(0f, -delta)
-                }
-            } else if (dy > 0f && sheetOffset < sheetMax) {
-                // 继续下滑 → 面板回落
-                val delta = dy.coerceAtMost(sheetMax - sheetOffset)
-                if (delta > 0f) {
-                    sheetOffset += delta
-                    return androidx.compose.ui.geometry.Offset(0f, delta)
-                }
-            }
-            return androidx.compose.ui.geometry.Offset.Zero
+    var draggingSheet by remember { mutableStateOf(false) }
+    val peekDp = 176.dp
+    var sheetOffset by remember { mutableStateOf(0f) } // 面板顶边相对屏幕顶部的 translationY
+    val restPx = with(density) { peekDp.toPx() }       // 静止档：面板顶边 = 屏高 - 176dp
+    var restTarget by remember { mutableStateOf(0f) }
+    LaunchedEffect(actualHpx) {
+        if (actualHpx > 0f) {
+            restTarget = (actualHpx - restPx).coerceAtLeast(0f)
+            if (sheetOffset == 0f) sheetOffset = restTarget
         }
     }
     val sheetOffsetAnim by animateFloatAsState(
         targetValue = sheetOffset,
-        animationSpec = if (isDraggingSheet) androidx.compose.animation.core.snap() else Motion.gentle(),
-        label = "sheetOffset",
+        animationSpec = if (draggingSheet) androidx.compose.animation.core.snap() else Motion.gentle(),
+        label = "quizSheetOffset",
     )
-    // 首次拿到高度后进入「半开」档
-    LaunchedEffect(actualHpx) {
-        if (actualHpx > 0f && sheetOffset == 0f) sheetOffset = sheetHalf
-    }
-
-    val sheetProgress = if (actualHpx > 0f) (1f - (sheetOffsetAnim / sheetMax).coerceIn(0f, 1f)) else 0f
-    // 背景缩放：面板越往上盖，背景越退后；半开时仍保持清晰可读（alpha 不压太狠）
-    val bgScale = 1f - sheetProgress * 0.04f
+    // 覆盖进度：0 = 静止浅层，1 = 完全覆盖
+    val cover = if (restTarget > 0f) (1f - (sheetOffsetAnim / restTarget).coerceIn(0f, 1f)) else 0f
+    // 静止时浅层半透明（0.76），越往上越清晰（1.0）
+    val sheetAlpha = 0.76f + cover * 0.24f
+    val bgScale = 1f - cover * 0.035f
 
     Box(
         modifier
             .fillMaxSize()
             .background(AppColor.page())
-            .nestedScroll(sheetNested)
             .onGloballyPositioned { actualHpx = it.size.height.toFloat() },
     ) {
-        // ---------------- 第一层：背景层 ----------------
+        // ---------------- 第一层：上半部分（刷题概览与入口，静止时完整可见可点）----------------
         Column(
             Modifier
                 .fillMaxSize()
@@ -238,7 +209,7 @@ fun QuizHomeScreen(
                     scaleX = bgScale
                     scaleY = bgScale
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.25f)
-                    alpha = 0.8f + sheetProgress * 0.2f
+                    alpha = 1f - cover * 0.35f
                 },
         ) {
             LazyColumn(
@@ -323,56 +294,51 @@ fun QuizHomeScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(Tok.Space.md))
                     }
                 }
             }
         }
 
-        // 背景层压暗（不拦触摸）：面板越往下，背景越明显
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = (1f - sheetProgress) * 0.03f }
-                .background(Color.Black),
-        )
-
-        // ---------------- 第二层：前景「我的题库」面板 ----------------
-        // 面板顶边 = sheetOffsetAnim（0 = 屏幕顶，sheetHalf = 半开档，sheetMax = 最低）。
-        // 用 graphicsLayer 位移保证拖拽每帧只走合成、不触发重排。
+        // ---------------- 第二层：底部「浅层」题库面板 ----------------
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = sheetOffsetAnim }
+                .graphicsLayer {
+                    translationY = sheetOffsetAnim
+                    alpha = sheetAlpha
+                }
                 .pointerInput(Unit) {
-                    // 面板整体可拖：上下滑动跟手，松手吸附到「半开 / 完全覆盖」两档
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull() ?: continue
                             if (change.pressed && change.previousPressed) {
                                 val dy = change.position.y - change.previousPosition.y
-                                if (dy != 0f) {
-                                    isDraggingSheet = true
-                                    sheetOffset = (sheetOffset + dy).coerceIn(sheetMin, sheetMax)
+                                // 完全覆盖时，从列表区域往下拉不拦截（让顶部把手接管）；其余情况由面板跟手
+                                val fromHeader = change.position.y < 110.dp.toPx()
+                                if (dy != 0f && (sheetOffset > 2f || (dy > 0f && fromHeader))) {
+                                    draggingSheet = true
+                                    sheetOffset = (sheetOffset + dy).coerceIn(0f, restTarget)
                                     change.consume()
                                 }
                             } else if (!change.pressed) {
-                                // 无论哪种方式结束拖动，都吸附到最近档（半开 / 完全覆盖）
-                                if (isDraggingSheet || (sheetOffset != sheetMin && sheetOffset != sheetHalf)) {
-                                    isDraggingSheet = false
-                                    sheetOffset = if (sheetOffset < sheetHalf * 0.5f) sheetMin else sheetHalf
-                                }                            }
+                                if (draggingSheet || (sheetOffset > 0f && sheetOffset < restTarget)) {
+                                    draggingSheet = false
+                                    // 吸附：超过一半就完全覆盖，否则回浅层
+                                    sheetOffset = if (sheetOffset < restTarget * 0.5f) 0f else restTarget
+                                }
+                            }
                         }
                     }
-                },            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = AppColor.surface(),
-            shadowElevation = 18.dp,
+            shadowElevation = 20.dp,
         ) {
-            Column(Modifier.fillMaxSize().background(AppColor.surface(), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))) {
+            Column(Modifier.fillMaxSize().background(AppColor.surface(), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
                 // 把手（拖拽指示）
                 Box(
-                    Modifier.fillMaxWidth().padding(top = Tok.Space.xs),
+                    Modifier.fillMaxWidth().padding(vertical = Tok.Space.xs),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -380,7 +346,7 @@ fun QuizHomeScreen(
                             .background(AppText.tertiary().copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
                     )
                 }
-                // 面板标题栏：左边「我的题库」，右边「+ 新建题库」
+                // 面板标题栏
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -391,8 +357,8 @@ fun QuizHomeScreen(
                     Column(Modifier.weight(1f)) {
                         Text("我的题库", style = Tok.TypeScale.headline.copy(fontSize = 17.sp), color = AppText.primary())
                         Text(
-                            if (state.banks.isEmpty()) "暂无题库 · 上滑展开，下拉收起"
-                            else "${state.banks.size} 个题库 · ${state.banks.sumOf { state.questionCounts[it.bankId] ?: 0 }} 题",
+                            if (state.banks.isEmpty()) "上滑展开 · 从学习通生成或手动新建"
+                            else "${state.banks.size} 个题库 · ${state.banks.sumOf { state.questionCounts[it.bankId] ?: 0 }} 题 · 上滑展开",
                             style = Tok.TypeScale.caption,
                             color = AppText.tertiary(),
                         )
@@ -445,6 +411,8 @@ fun QuizHomeScreen(
                     androidx.compose.foundation.lazy.LazyColumn(
                         state = bankListState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
+                        // 只有完全覆盖后才允许列表自身滚动，否则整块面板跟手
+                        userScrollEnabled = cover > 0.98f,
                         contentPadding = PaddingValues(
                             start = Tok.Space.page,
                             end = Tok.Space.page,
