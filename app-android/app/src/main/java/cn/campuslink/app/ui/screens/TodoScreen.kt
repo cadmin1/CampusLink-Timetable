@@ -209,10 +209,18 @@ fun TodoScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
         ) {
+            // 空态：学习通未登录（或没有数据）且个人待办为空 → 单张居中引导卡，避免多段小标题+空卡片堆砌
+            val chaoxingEmpty = !learnState.loggedIn || (learnState.tasks.isEmpty() && learnState.doneTasks.isEmpty())
+            if (state.todos.isEmpty() && chaoxingEmpty && !learnState.refreshing) {
+                item(key = "empty-all") {
+                    EmptyTodosAll(
+                        loggedIn = learnState.loggedIn,
+                        onAdd = { editing = null; editorOpen = true },
+                        onLogin = { showLogin = true },
+                    )
+                }
+            } else {
             // ---------------- 学习通作业 / 考试 ----------------
-            //
-            // 放在自己记的待办**上面**：学习通的作业是硬截止（不交就挂科），
-            // 自己记的往往是"想起来再做"的事。急的在前。
             item(key = "chaoxing-section") {
                 ChaoxingSection(
                     onOpenCourseGrade = { name ->
@@ -328,6 +336,7 @@ fun TodoScreen(
                     }
                 }
             }
+            } // else (非空态)
         }
     }
 
@@ -337,7 +346,7 @@ fun TodoScreen(
     // 按钮就落到了屏幕中间
     // 空状态里已经有一个"新建待办"引导按钮了，右下角再来一个就是同一件事说两遍。
     // 有内容时才显示 FAB —— 那时列表是主角，需要一个随时可点的入口。
-    if (state.todos.isNotEmpty()) {
+    if (state.todos.isNotEmpty() && !(learnState.tasks.isEmpty() && learnState.doneTasks.isEmpty() && !learnState.loggedIn)) {
     FloatingActionButton(
         onClick = { editing = null; editorOpen = true },
         modifier = Modifier
@@ -950,6 +959,72 @@ private fun TodoRow(
                     modifier = Modifier.size(Tok.Space.lg),
                     tint = AppText.tertiary(),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTodosAll(
+    loggedIn: Boolean,
+    onAdd: () -> Unit,
+    onLogin: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = Tok.Space.xxl, bottom = Tok.Space.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            shape = Tok.Radii.xlShape,
+            color = AppColor.surface(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Tok.Space.xl, vertical = Tok.Space.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(AppColor.accentSubtle()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.TaskAlt,
+                        contentDescription = null,
+                        tint = AppColor.accent(),
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+                Spacer(Modifier.height(Tok.Space.lg))
+                Text("暂无待办事项", style = Tok.TypeScale.title.copy(fontSize = 19.sp), color = AppText.primary())
+                Spacer(Modifier.height(Tok.Space.sm))
+                Text(
+                    if (loggedIn) "学习通里暂时没有要交的作业，也可以自己记一条" else "记下作业、报告或生活琐事，或登录学习通自动同步作业",
+                    style = Tok.TypeScale.callout,
+                    color = AppText.secondary(),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(Tok.Space.xl))
+                AppButton(
+                    text = "＋ 新建一条待办",
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = AppButtonKind.Primary,
+                )
+                if (!loggedIn) {
+                    Spacer(Modifier.height(Tok.Space.sm))
+                    AppButton(
+                        text = "登录学习通同步作业",
+                        onClick = onLogin,
+                        modifier = Modifier.fillMaxWidth(),
+                        kind = AppButtonKind.Secondary,
+                    )
+                }
             }
         }
     }

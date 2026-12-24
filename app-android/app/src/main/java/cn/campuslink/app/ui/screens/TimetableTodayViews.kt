@@ -2,6 +2,7 @@ package cn.campuslink.app.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -290,18 +291,11 @@ internal fun TodayView(
 @Composable
 internal fun TodayCard(b: CourseBlock, schedule: PeriodSchedule?, onOpen: () -> Unit) {
     val accent = colorOf(b.entry.courseName)
-    // 课程色只用在左侧竖条和极淡的底上，文字一律用主/次文字色 ——
-    // 原来整块"蓝底 + 蓝字"，课程名和元信息都是同一个色相，
-    // 看久了分不清主次，也和新做的主卡风格不统一。
     val dark = isSystemInDarkTheme()
     val bg = CoursePalette.background(accent, dark)
     val fg = AppText.primary()
     val fgMeta = AppText.secondary()
     val time = schedule?.rangeOf(b.periodStart, b.periodEnd)
-
-    // 正在上课：当前时刻落在这一节之内。
-    // 有进度条才能一眼看出"这节课上了一半"，该不该开始收拾东西 ——
-    // 只有时间数字的话，得自己算现在离下课还有多久。
     val ongoing = run {
         val start = schedule?.startAt(b.periodStart)
         val end = schedule?.endAt(b.periodEnd)
@@ -309,79 +303,69 @@ internal fun TodayCard(b: CourseBlock, schedule: PeriodSchedule?, onOpen: () -> 
         start != null && end != null && !now.isBefore(start) && now.isBefore(end)
     }
 
+    // 紧凑单行卡片：高约 60dp，比原先 90dp+ 的大色块节省 40% 垂直空间，
+    // 一天 5-6 节课也能一屏看完；左侧窄时间列 + 3dp 色条 + 课名/地点一行。
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(Tok.Radii.lgShape)
+            .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .pressableClick(onClick = onOpen, pressedScale = 0.99f),
+            .pressableClick(onClick = onOpen, pressedScale = 0.99f)
+            .height(IntrinsicSize.Min),
     ) {
-        // 左侧色条 + 时间：时间是这一页最该被看到的信息
+        // 左侧时间列（窄）
         Column(
             Modifier
-                .width(if (time != null) 82.dp else 56.dp)
-                .padding(start = Tok.Space.md, top = Tok.Space.md, bottom = Tok.Space.md, end = 6.dp),
+                .width(if (time != null) 66.dp else 46.dp)
+                .padding(start = Tok.Space.sm, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            horizontalAlignment = Alignment.End,
         ) {
             if (time != null) {
-                // 起止时间同字号同色：只把开始时间加粗，会让"几点下课"
-                // 看起来像次要信息，而下课时间恰恰决定你什么时候能走
                 Text(
                     time.substringBefore('-'),
-                    style = Tok.TypeScale.headline,
+                    style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
                     color = fg,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Box(
-                    Modifier
-                        .padding(start = 3.dp, top = 1.dp, bottom = 1.dp)
-                        .width(1.dp)
-                        .height(9.dp)
-                        .background(fg.copy(alpha = 0.3f)),
+                    maxLines = 1,
                 )
                 Text(
                     time.substringAfter('-'),
-                    style = Tok.TypeScale.headline,
-                    color = fg,
-                    fontWeight = FontWeight.SemiBold,
+                    style = Tok.TypeScale.micro,
+                    color = fgMeta,
+                    maxLines = 1,
                 )
-                Spacer(Modifier.height(3.dp))
+            } else {
+                Text(
+                    "${b.periodStart}-${b.periodEnd}节",
+                    style = Tok.TypeScale.micro,
+                    color = fgMeta,
+                    maxLines = 1,
+                )
             }
-            // 没有作息表时这一列只有 56dp，「第 1-2 节」会折成「第 1-2」/「节」两行。
-            // 有具体时间时不需要"第X节"这种编号，用短格式单行显示。
-            Text(
-                if (time == null) {
-                    "${b.periodStart}-${b.periodEnd}节"
-                } else {
-                    "第 ${b.periodStart}-${b.periodEnd} 节"
-                },
-                style = Tok.TypeScale.caption,
-                color = fgMeta,
-                maxLines = 1,
-                softWrap = false,
-            )
         }
 
         Box(
             Modifier
                 .width(3.dp)
                 .fillMaxHeight()
-                .padding(vertical = 10.dp)
-                .background(if (b.moved) accent else accent, Tok.Radii.smShape),
+                .padding(vertical = 8.dp)
+                .background(accent, Tok.Radii.smShape),
         )
 
         Row(
             Modifier
                 .weight(1f)
-                .padding(horizontal = Tok.Space.md, vertical = Tok.Space.md),
+                .padding(horizontal = Tok.Space.md, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         b.entry.courseName,
-                        style = Tok.TypeScale.headline,
+                        style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold),
                         color = fg,
-                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (b.moved) {
                         Spacer(Modifier.width(6.dp))
@@ -400,7 +384,6 @@ internal fun TodayCard(b: CourseBlock, schedule: PeriodSchedule?, onOpen: () -> 
                     }
                 }
                 if (sub.isNotEmpty()) {
-                    Spacer(Modifier.height(Tok.Space.xxs))
                     Text(
                         sub,
                         style = Tok.TypeScale.caption,
@@ -416,15 +399,10 @@ internal fun TodayCard(b: CourseBlock, schedule: PeriodSchedule?, onOpen: () -> 
                         val total = Duration.between(start, end).toMinutes()
                         val elapsed = Duration.between(start, LocalTime.now()).toMinutes()
                         if (total > 0) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(
-                                progress = {
-                                    (elapsed.toFloat() / total).coerceIn(0f, 1f)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(Tok.Space.xs)
-                                    .clip(Tok.Radii.pillShape),
+                                progress = { (elapsed.toFloat() / total).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(3.dp).clip(Tok.Radii.pillShape),
                                 color = accent,
                                 trackColor = accent.copy(alpha = 0.16f),
                                 strokeCap = StrokeCap.Round,
@@ -451,7 +429,11 @@ internal fun TodayTodoRow(
         LocalTodo.PRIORITY_IMPORTANT -> AppColor.warning()
         else -> AppColor.accent()
     }
-    AppCard(Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = AppColor.surface(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -473,7 +455,7 @@ internal fun TodayTodoRow(
                 Modifier
                     .weight(1f)
                     .clickable(onClick = onOpen)
-                    .padding(vertical = Tok.Space.md, horizontal = Tok.Space.xs),
+                    .padding(vertical = 6.dp, horizontal = Tok.Space.xs),
             ) {
                 Text(
                     todo.title,

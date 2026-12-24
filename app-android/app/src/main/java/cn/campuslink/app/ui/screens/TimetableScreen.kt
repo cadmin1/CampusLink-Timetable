@@ -279,6 +279,7 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
             TimetableHeader(
                 termName = term?.name ?: state.termId,
                 subtitle = headerSubtitle,
+                hasEntries = state.entries.isNotEmpty(),
                 onTermClick = { termDialogOpen = true },
                 onImport = vm::openImport,
                 onAddCourse = { vm.openCourseEditor() },
@@ -318,7 +319,7 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
                 onClick = { entry -> detail = entry },
             )
 
-            TimetableToolbar(
+            if (state.entries.isNotEmpty()) TimetableToolbar(
                 mode = mode,
                 onModeChange = { next ->
                     mode = next
@@ -564,6 +565,7 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
 private fun TimetableHeader(
     termName: String,
     subtitle: String,
+    hasEntries: Boolean = true,
     onTermClick: () -> Unit,
     onImport: () -> Unit,
     onAddCourse: () -> Unit,
@@ -590,7 +592,7 @@ private fun TimetableHeader(
             // 原来它挤在周切换器里（− 回本周 第N周 +），一出现就把
             // 加号顶出屏幕外 —— 实测第 8 周时"+"完全消失，没法再往后翻。
             // 标题栏这块空间是空的，放这里永远不会挤到别的东西。
-            if (isCurrentWeek.not() && needsStartDate.not()) {
+            if (isCurrentWeek.not() && needsStartDate.not() && hasEntries) {
                 AppButton(text = "本周", onClick = onGoCurrentWeek, kind = AppButtonKind.Text)
             }
             // 头部只留一个「⋯」。
