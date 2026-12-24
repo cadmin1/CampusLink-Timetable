@@ -369,7 +369,7 @@ fun ChaoxingGenerateScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 620.dp)
+                    .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.86f).dp)
                     .padding(horizontal = Tok.Space.lg),
             ) {
                 // 弹层顶栏

@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -377,6 +378,7 @@ fun AppField(
                         .fillMaxWidth()
                         .heightIn(min = minBoxHeight)
                         .background(container, boxShape)
+                        .then(if (isError) Modifier.border(BorderStroke(1.dp, AppColor.danger()), boxShape) else Modifier)
                         .padding(
                             start = if (leading != null) Tok.Space.md else Tok.Space.lg,
                             end = if (trailing != null) Tok.Space.xs else Tok.Space.lg,
@@ -448,7 +450,7 @@ fun AppSegmentedControl(
                     .heightIn(min = 40.dp)
                     .background(
                         if (selected) AppColor.raised() else Color.Transparent,
-                        RoundedCornerShape(12.dp),
+                        Tok.Radii.smShape,
                     )
                     .pressableClick(onClick = { onSelect(index) }, pressedScale = 0.98f),
                 contentAlignment = Alignment.Center,

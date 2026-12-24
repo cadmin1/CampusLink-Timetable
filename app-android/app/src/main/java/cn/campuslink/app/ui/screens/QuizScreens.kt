@@ -3,6 +3,11 @@ package cn.campuslink.app.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
@@ -75,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -206,6 +212,11 @@ fun QuizHomeScreen(
                 }
                 return androidx.compose.ui.geometry.Offset.Zero
             }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                // 手势结束或被打断时，确保弹簧动画恢复（不再卡在 snap 状态）
+                isDraggingSheet = false
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
             override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                 isDraggingSheet = false
                 val anchors = listOf(topExpandedPx, topMidPx, maxOffsetPx)
@@ -229,7 +240,7 @@ fun QuizHomeScreen(
         val totalHpx = constraints.maxHeight.toFloat()
         val expPx = (88f * density.density)
         val midPx = (236f * density.density)
-        val maxPx = (totalHpx - (74f * density.density)).coerceAtLeast(midPx + 80f * density.density)
+        val maxPx = (totalHpx - (86f * density.density)).coerceAtLeast(midPx + 80f * density.density)
         topExpandedPx = expPx
         topMidPx = midPx
         maxOffsetPx = maxPx
@@ -244,6 +255,8 @@ fun QuizHomeScreen(
         val bgScale = 0.96f + openRatio * 0.04f
 
         // ---------------- 第一层：背景层（固定铺底，被覆盖时缩放退后）----------------
+        val bgScroll = rememberScrollState()
+        val bgCovered = openRatio < 0.2f
         Column(
             Modifier
                 .fillMaxSize()
@@ -253,7 +266,8 @@ fun QuizHomeScreen(
                     alpha = 0.75f + openRatio * 0.25f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                 }
-                .verticalScroll(rememberScrollState()),
+                .then(if (bgCovered) Modifier.clearAndSetSemantics {} else Modifier)
+                .verticalScroll(bgScroll, enabled = openRatio > 0.92f),
         ) {
             AppPageHeader(
                 title = "刷题",
@@ -280,10 +294,10 @@ fun QuizHomeScreen(
                 }
                 Spacer(Modifier.height(Tok.Space.md))
                 Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-                    CompactActionChip(Modifier.weight(1f), Icons.Rounded.Cancel, Color(0xFFD97706), "错题本", "${state.wrongItems.size} 题", onOpenWrongBook)
-                    CompactActionChip(Modifier.weight(1f), Icons.Rounded.CloudDownload, AppColor.accent(), "公共题库", "在线搜索", onOpenPublicBanks)
-                    CompactActionChip(Modifier.weight(1f), Icons.AutoMirrored.Rounded.MenuBook, AppColor.success(), "学习模式", "背题", { onOpenStudy("") })
-                    CompactActionChip(Modifier.weight(1f), Icons.Rounded.Description, AppColor.warning(), "格式", "模板", { showFormatDialog = true })
+                    CompactActionChip(Modifier.weight(1f), Icons.Rounded.Cancel, AppColor.warning(), "错题本", "${state.wrongItems.size} 题", onOpenWrongBook)
+                    CompactActionChip(Modifier.weight(1f), Icons.Rounded.CloudDownload, AppColor.accent(), "公共题库", "云端题库", onOpenPublicBanks)
+                    CompactActionChip(Modifier.weight(1f), Icons.AutoMirrored.Rounded.MenuBook, AppColor.success(), "学习模式", "全部题库", { onOpenStudy("") })
+                    CompactActionChip(Modifier.weight(1f), Icons.Rounded.Description, AppColor.warning(), "格式示例", "导入模板", { showFormatDialog = true })
                 }
                 Spacer(Modifier.height(Tok.Space.md))
                 Surface(
@@ -329,7 +343,13 @@ fun QuizHomeScreen(
             }
         }
 
-        // 背景层上方一层不拦截触摸的压暗遮罩：实现方式是让前景面板自带阴影与浅白底色，不另加点击层
+        // 背景层上方不拦截触摸的轻压暗层：前景越往下（openRatio 越小），背景越显退后
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = ((maxPx - animatedOffset) / (maxPx - expPx)).coerceIn(0f, 1f) * 0.08f }
+                .background(Color.Black),
+        )
 
         // ---------------- 第二层：前景「我的题库」面板（叠放在背景层上方，随 sheetAnim 移动）----------------
         Surface(
@@ -349,6 +369,14 @@ fun QuizHomeScreen(
                     Modifier
                         .fillMaxWidth()
                         .background(AppColor.surface(), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                        .semantics {
+                            contentDescription = "我的题库面板把手"
+                            stateDescription = when {
+                                openRatio > 0.85f -> "已展开"
+                                openRatio > 0.2f -> "半展开"
+                                else -> "已收起"
+                            }
+                        }
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -359,27 +387,31 @@ fun QuizHomeScreen(
                                         isDraggingSheet = true
                                         sheetTarget = (sheetTarget + dy).coerceIn(topExpandedPx, maxOffsetPx)
                                         change.consume()
-                                    } else if (!change.pressed && change.previousPressed) {
-                                        isDraggingSheet = false
-                                        // 松手吸附到最近档位
-                                        val anchors = listOf(topExpandedPx, topMidPx, maxOffsetPx)
-                                        sheetTarget = anchors.minByOrNull { kotlin.math.abs(it - sheetTarget) } ?: topMidPx
+                                    } else if (!change.pressed) {
+                                        if (isDraggingSheet) {
+                                            isDraggingSheet = false
+                                            val anchors = listOf(topExpandedPx, topMidPx, maxOffsetPx)
+                                            sheetTarget = anchors.minByOrNull { kotlin.math.abs(it - sheetTarget) } ?: topMidPx
+                                        }
                                     }
                                 }
                             }
                         }
                         .padding(horizontal = Tok.Space.lg)
-                        .padding(top = Tok.Space.sm, bottom = Tok.Space.sm),
+                        .padding(bottom = Tok.Space.sm),
                 ) {
                     Box(
                         Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .width(44.dp)
-                            .height(5.dp)
-                            .background(AppColor.separator(), Tok.Radii.pillShape),
-                    )
-                    if (!showSheetHeader) {
-                        Spacer(Modifier.height(Tok.Space.xs))
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(44.dp)
+                                .height(5.dp)
+                                .background(AppColor.separator(), Tok.Radii.pillShape),
+                        )
                     }
                     if (showSheetHeader) Row(
                         Modifier.fillMaxWidth().padding(top = Tok.Space.md, bottom = Tok.Space.xs),
@@ -487,7 +519,7 @@ fun QuizHomeScreen(
             Text(bank.name, style = Tok.TypeScale.title, color = AppText.primary(), maxLines = 2)
             Text("${state.questionCounts[bank.bankId] ?: 0} 题 · ${bankVisibilityLabel(bank.visibility)}" + (bank.boundCourseName?.let { " · 绑定：$it" } ?: ""), style = Tok.TypeScale.caption, color = AppText.secondary())
             Spacer(Modifier.height(Tok.Space.lg))
-            AppButton("开始 / 继续刷题", onClick = { actionsBank = null; onStartPractice(bank.bankId, QuizSession.MODE_SEQUENTIAL) }, modifier = Modifier.fillMaxWidth())
+            AppButton("开始顺序刷题", onClick = { actionsBank = null; onStartPractice(bank.bankId, QuizSession.MODE_SEQUENTIAL) }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(Tok.Space.sm))
             AppButton("随机练习", onClick = { actionsBank = null; onStartPractice(bank.bankId, QuizSession.MODE_RANDOM) }, modifier = Modifier.fillMaxWidth(), kind = AppButtonKind.Secondary)
             Spacer(Modifier.height(Tok.Space.md))
@@ -586,7 +618,7 @@ fun QuizHomeScreen(
 private fun QuizHeroStat(modifier: Modifier, label: String, value: String, suffix: String) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, style = Tok.TypeScale.title.copy(fontSize = 22.sp, lineHeight = 26.sp), color = AppColor.onAccent())
+            Text(value, style = Tok.TypeScale.title.copy(fontSize = 22.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"), color = AppColor.onAccent())
             if (suffix.isNotEmpty()) {
                 Text(" $suffix", style = Tok.TypeScale.caption, color = AppColor.onAccent().copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 2.dp))
             }
@@ -673,6 +705,13 @@ private fun ShareCodeCardV3(
     }
 }
 
+/**
+ * 题库卡片（克制、纸质卡片质感，去 AI 化）：
+ * - 不再使用左侧彩色色条 + 强调胶囊 + 渐变，改为干净的白色卡片 + 细描边 + 左侧 3dp 低饱和课程色竖线（细线更克制）；
+ * - 信息层级：标题 15sp SemiBold / 元信息 12sp 次要色 / 主按钮一个实心主色 + 次按钮轻描边；
+ * - 「同步更新学习通来源」改为与正文同一字阶体系（12sp Normal，不使用 Medium/SemiBold 混排），
+ *   图标 14dp 与文字垂直居中对齐，颜色为次要色+主色文字，不再与卡片按钮争抢字重。
+ */
 @Composable
 private fun BankCardV3(
     bank: QuizBank,
@@ -685,79 +724,109 @@ private fun BankCardV3(
     onRegenerate: () -> Unit,
     onBindCourse: (String?) -> Unit,
 ) {
+    val accent = cn.campuslink.app.ui.theme.CoursePalette.hueOf(bank.boundCourseName ?: bank.name, dark = false)
     Surface(
         shape = Tok.Radii.lgShape,
         color = AppColor.surface(),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.35f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.fillMaxWidth()) {
-            // 左侧课程色条（与课程表颜色体系一致）
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            // 左侧细色条：低饱和课程色竖线，克制不抢眼
             Box(
                 Modifier
-                    .width(4.dp)
-                    .heightIn(min = 118.dp)
-                    .background(cn.campuslink.app.ui.theme.CoursePalette.hueOf(bank.boundCourseName ?: bank.name, dark = false)),
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(accent.copy(alpha = 0.55f)),
             )
-        Column(Modifier.weight(1f).padding(Tok.Space.lg)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(
-                    Modifier.weight(1f).pressableClick(onClick = onOpenBank, pressedScale = 1f),
-                ) {
-                    Text(bank.name, style = Tok.TypeScale.headline.copy(fontSize = 15.sp), color = AppText.primary(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(Tok.Space.xs))
-                    Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$count 题", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppColor.accent())
-                        if (!progress.isNullOrBlank()) {
-                            Text("· 已刷 $progress", style = Tok.TypeScale.caption, color = AppColor.success())
+            Column(Modifier.weight(1f).padding(horizontal = Tok.Space.lg, vertical = Tok.Space.md)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        Modifier.weight(1f).pressableClick(onClick = onOpenBank, pressedScale = 0.99f),
+                    ) {
+                        Text(
+                            bank.name,
+                            style = Tok.TypeScale.headline.copy(fontSize = 15.sp),
+                            color = AppText.primary(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "$count 题",
+                                style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                                color = AppText.secondary(),
+                            )
+                            if (!progress.isNullOrBlank()) {
+                                Text(
+                                    "已刷 $progress",
+                                    style = Tok.TypeScale.caption.copy(fontFeatureSettings = "tnum"),
+                                    color = AppColor.success(),
+                                )
+                            }
+                            if (bank.visibility == QuizBank.PUBLIC) {
+                                Text("已公开", style = Tok.TypeScale.caption, color = AppColor.warning())
+                            }
                         }
-                        if (bank.visibility == QuizBank.PUBLIC) {
-                            Text("· 已公开", style = Tok.TypeScale.caption, color = AppColor.warning())
+                        bank.boundCourseName?.takeIf { it.isNotBlank() }?.let { course ->
+                            Spacer(Modifier.height(2.dp))
+                            Text(course, style = Tok.TypeScale.caption, color = AppText.tertiary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    bank.boundCourseName?.takeIf { it.isNotBlank() }?.let { course ->
-                        Spacer(Modifier.height(Tok.Space.xs))
-                        Text(course, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // 「更多」图标按钮：48dp 触控区 + 语义描述
+                    AppIconButton(
+                        icon = Icons.Rounded.MoreHoriz,
+                        contentDescription = "题库更多操作",
+                        onClick = onMore,
+                        tint = AppText.tertiary(),
+                    )
+                }
+
+                if (!bank.sourceKey.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    // 同步更新来源：与卡片次要信息同一字阶，避免字体/字重冲突
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .pressableClick(onClick = onRegenerate, pressedScale = 0.98f)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = AppText.tertiary(),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            "同步更新学习通来源",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.secondary(),
+                            maxLines = 1,
+                        )
                     }
                 }
-                Box(
-                    Modifier.size(36.dp).pressableClick(onClick = onMore),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.MoreHoriz, contentDescription = "更多", tint = AppText.secondary(), modifier = Modifier.size(20.dp))
+
+                Spacer(Modifier.height(Tok.Space.md))
+                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                    AppButton(
+                        text = if (progress.isNullOrBlank()) "开始刷题" else "继续答题",
+                        onClick = onStart,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AppButton(
+                        text = "学习模式",
+                        onClick = onStudy,
+                        modifier = Modifier.weight(1f),
+                        kind = AppButtonKind.Secondary,
+                    )
                 }
             }
-
-            if (!bank.sourceKey.isNullOrBlank()) {
-                Spacer(Modifier.height(Tok.Space.sm))
-                Row(
-                    Modifier
-                        .background(AppColor.accentSubtle().copy(alpha = 0.7f), Tok.Radii.smShape)
-                        .pressableClick(onClick = onRegenerate)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = AppColor.accent(), modifier = Modifier.size(13.dp))
-                    Text("同步更新学习通来源", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium), color = AppColor.accent())
-                }
-            }
-
-            Spacer(Modifier.height(Tok.Space.md))
-            Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-                AppButton(
-                    text = if (progress.isNullOrBlank()) "开始刷题" else "继续答题",
-                    onClick = onStart,
-                    modifier = Modifier.weight(1f),
-                )
-                AppButton(
-                    text = "学习模式",
-                    onClick = onStudy,
-                    modifier = Modifier.weight(1f),
-                    kind = AppButtonKind.Secondary,
-                )
-            }
-        }
         }
     }
 }

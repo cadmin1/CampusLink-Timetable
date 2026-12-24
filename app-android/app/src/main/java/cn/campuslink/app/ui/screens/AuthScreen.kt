@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.campuslink.app.ui.AppViewModel
 import cn.campuslink.app.ui.AuthScreenMode
 import cn.campuslink.app.ui.UiState
@@ -128,8 +129,9 @@ fun AuthScreen(
                     Column {
                         Text(
                             if (isRegister) "创建校园账号" else "欢迎回来",
-                            style = Tok.TypeScale.display,
+                            style = Tok.TypeScale.display.copy(fontSize = 24.sp, lineHeight = 30.sp),
                             color = AppText.primary(),
+                            maxLines = 1,
                         )
                         Spacer(Modifier.height(Tok.Space.xxs))
                         Text(
@@ -268,7 +270,7 @@ fun AuthScreen(
                     Text(
                         "暂不登录，继续使用离线功能",
                         style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.Medium),
-                        color = AppText.tertiary(),
+                        color = AppColor.accent(),
                         modifier = Modifier
                             .pressableClick(onClick = onClose)
                             .padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm),
