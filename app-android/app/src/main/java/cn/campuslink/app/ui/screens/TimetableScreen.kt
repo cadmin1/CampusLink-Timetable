@@ -159,10 +159,6 @@ internal fun blockStyle(accent: Color): Pair<Color, Color> {
 internal fun gridLine(): Color = AppText.primary().copy(alpha = 0.055f)
 
 
-/** 视图模式 */
-private enum class ViewMode(val label: String) { TODAY("今天"), WEEK("周视图") }
-
-
 /**
  * 周视图的两种画法。
  *
@@ -198,7 +194,6 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
     // 界面于是停在"设置开学日"引导页，直到切页才恢复（实测踩过）。
     val liveState by vm.uiState.collectAsStateWithLifecycle()
     val state = liveState
-    var mode by rememberSaveable { mutableStateOf(ViewMode.TODAY) }
     var detail by remember { mutableStateOf<LocalEntry?>(null) }
     var adjusting by remember { mutableStateOf<LocalEntry?>(null) }
     var termDialogOpen by remember { mutableStateOf(false) }
@@ -262,38 +257,17 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // 副标题一行说清"现在在哪儿"：学期 · 周次 · 今天
-            val headerSubtitle = remember(term?.name, state.week, firstMonday, state.entries.size) {
-                buildString {
-                    append(term?.name ?: state.termId)
-                    if (firstMonday == null) {
-                        append(" · 未设开学日")
-                    } else {
-                        append(" · 第 ")
-                        append(state.week)
-                        append(" 周 · 周")
-                        append(TermCalendar.dayLabel(LocalDate.now().dayOfWeek.value))
-                    }
-                }
-            }
-            // 顶部统一紧凑栏：标题 + 学期/周次胶囊（点击切学期）+ 视图切换 + 周切换 + ⋯ 菜单
+            // WakeUp 式顶部栏：左上角周次+今天/非本周，右上角操作按钮，下方直接是周课表网格
             TimetableTopBar(
                 termName = term?.name ?: state.termId,
-                subtitle = headerSubtitle,
-                hasEntries = state.entries.isNotEmpty(),
-                firstMonday = firstMonday,
                 week = state.week,
                 isCurrentWeek = firstMonday?.let { TermCalendar.currentWeek(it) == state.week } == true,
-                mode = mode,
-                onModeChange = { next ->
-                    mode = next
-                    if (next == ViewMode.WEEK) weekFlashToken++
-                },
-                onWeekChange = vm::setWeek,
-                onGoCurrentWeek = vm::goCurrentWeek,
+                hasEntries = state.entries.isNotEmpty(),
                 rangeLabel = firstMonday?.let { TermCalendar.weekRangeLabel(it, state.week) },
                 needsStartDate = state.entries.isNotEmpty() && firstMonday == null,
                 onSetStartDate = { termDialogOpen = true },
+                onGoCurrentWeek = vm::goCurrentWeek,
+                onWeekClick = { termDialogOpen = true },
                 onTermClick = { termDialogOpen = true },
                 onImport = vm::openImport,
                 onAddCourse = { vm.openCourseEditor() },
@@ -307,18 +281,6 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
                     weekStyle = if (weekStyle == WeekStyle.GRID) WeekStyle.TIMELINE else WeekStyle.GRID
                 },
             )
-
-            // Bento 概览模块：今天节数 / 本周节数 / 下节课（融合原来的下节课条，信息更有层次）
-            if (state.entries.isNotEmpty()) {
-                BentoOverview(
-                    todayBlocks = todayBlocks,
-                    weekBlocksCount = weekBlocks.values.sumOf { it.size },
-                    entries = state.entries,
-                    schedule = state.schedule,
-                    firstMonday = firstMonday,
-                    onClick = { entry -> detail = entry },
-                )
-            }
 
             // 放假调课提醒。只在"有课被冲掉"时出现，平时完全不占地方 ——
             // 它和常驻的说明性横幅不同：内容每周都在变，而且是**要用户做事**的。
@@ -335,56 +297,34 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
                     onImport = vm::openImport,
                 )
             } else {
-                when (mode) {
-                    ViewMode.TODAY -> TodayView(
-                        blocks = TimetableComposer.blocksForDate(
-                            entries = state.entries,
-                            overrides = state.overrides,
-                            date = LocalDate.now(),
-                            firstMonday = firstMonday,
-                        ),
-                        week = firstMonday?.let { TermCalendar.currentWeek(it) },
-                        needsStartDate = firstMonday == null,
-                        onSetStartDate = { termDialogOpen = true },
+                val sc = state.schedule
+                // 没有作息表就没有时间，时间轴画不出来 → 退回网格
+                if (weekStyle == WeekStyle.TIMELINE && sc != null) {
+                    WeekTimelineView(
+                        blocks = weekBlocks,
+                        dayCount = dayCount,
+                        week = state.week,
+                        firstMonday = firstMonday,
+                        schedule = sc,
+                        todayDow = LocalDate.now().dayOfWeek.value,
                         onOpen = { detail = it.entry },
-                        onClickEmpty = { vm.openCourseEditor() },
-                        schedule = state.schedule,
-                        todayTodos = todayTodos,
-                        onToggleTodo = { id, done -> vm.toggleTodo(id, done) },
-                        onOpenTodos = vm::openTodos,
+                        flashToken = weekFlashToken,
                     )
-
-                    ViewMode.WEEK -> {
-                        val sc = state.schedule
-                        // 没有作息表就没有时间，时间轴画不出来 → 退回网格
-                        if (weekStyle == WeekStyle.TIMELINE && sc != null) {
-                            WeekTimelineView(
-                                blocks = weekBlocks,
-                                dayCount = dayCount,
-                                week = state.week,
-                                firstMonday = firstMonday,
-                                schedule = sc,
-                                todayDow = LocalDate.now().dayOfWeek.value,
-                                onOpen = { detail = it.entry },
-                                flashToken = weekFlashToken,
-                            )
-                        } else {
-                            WeekView(
-                                blocks = weekBlocks,
-                                week = state.week,
-                                dayCount = dayCount,
-                                firstMonday = firstMonday,
-                                onOpen = { detail = it.entry },
-                                schedule = sc,
-                                modifier = Modifier.swipeWeeks(
-                                    enabled = true,
-                                    onPrev = { vm.setWeek(state.week - 1) },
-                                    onNext = { vm.setWeek(state.week + 1) },
-                                ),
-                                flashToken = weekFlashToken,
-                            )
-                        }
-                    }
+                } else {
+                    WeekView(
+                        blocks = weekBlocks,
+                        week = state.week,
+                        dayCount = dayCount,
+                        firstMonday = firstMonday,
+                        onOpen = { detail = it.entry },
+                        schedule = sc,
+                        modifier = Modifier.swipeWeeks(
+                            enabled = true,
+                            onPrev = { vm.setWeek(state.week - 1) },
+                            onNext = { vm.setWeek(state.week + 1) },
+                        ),
+                        flashToken = weekFlashToken,
+                    )
                 }
             }
         }
@@ -513,18 +453,14 @@ fun TimetableScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modif
 @Composable
 private fun TimetableTopBar(
     termName: String,
-    subtitle: String,
-    hasEntries: Boolean,
-    firstMonday: LocalDate?,
     week: Int,
     isCurrentWeek: Boolean,
-    mode: ViewMode,
-    onModeChange: (ViewMode) -> Unit,
-    onWeekChange: (Int) -> Unit,
-    onGoCurrentWeek: () -> Unit,
+    hasEntries: Boolean,
     rangeLabel: String?,
     needsStartDate: Boolean,
     onSetStartDate: () -> Unit,
+    onGoCurrentWeek: () -> Unit,
+    onWeekClick: () -> Unit,
     onTermClick: () -> Unit,
     onImport: () -> Unit,
     onAddCourse: () -> Unit,
@@ -537,53 +473,78 @@ private fun TimetableTopBar(
     onToggleStyle: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val todayDow = LocalDate.now().dayOfWeek.value
 
-    Column(Modifier.fillMaxWidth().background(AppColor.page())) {
-        // 第一行：标题 + 学期/周次胶囊 + ⋯ 菜单（合并原副标题，节省一行高度）
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = Tok.Space.page, end = Tok.Space.sm, top = Tok.Space.sm, bottom = Tok.Space.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("课程表", style = Tok.TypeScale.display.copy(fontSize = 24.sp), color = AppText.primary())
-            Spacer(Modifier.width(Tok.Space.sm))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(AppColor.page())
+            .padding(start = Tok.Space.page, end = Tok.Space.xs, top = Tok.Space.sm, bottom = Tok.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 左上角：当前周次（点击切换学期/周次）+ 今天/非本周指示
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (hasEntries && !needsStartDate) "第 $week 周" else (termName),
+                    style = Tok.TypeScale.title.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                    color = AppText.primary(),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(Tok.Space.sm))
+                Text(
+                    when {
+                        !hasEntries -> ""
+                        needsStartDate -> "未设开学日"
+                        isCurrentWeek -> "今天 周" + TermCalendar.dayLabel(todayDow)
+                        else -> "非本周"
+                    },
+                    style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium),
+                    color = if (!isCurrentWeek && !needsStartDate && hasEntries) AppColor.accent() else AppText.secondary(),
+                    maxLines = 1,
+                )
+            }
+            val sub = buildString {
+                if (hasEntries && !needsStartDate) {
+                    rangeLabel?.let { append(it) }
+                    append(" · ")
+                }
+                append(termName)
+            }
+            Text(
+                sub,
+                style = Tok.TypeScale.caption,
+                color = AppText.tertiary(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // 非本周时：点「非本周」快速回到本周
+        if (hasEntries && !isCurrentWeek && !needsStartDate) {
             Box(
                 Modifier
-                    .weight(1f, fill = false)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(AppColor.surface())
-                    .pressableClick(onClick = onTermClick, pressedScale = 0.98f)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .background(AppColor.accentSubtle())
+                    .pressableClick(onClick = onGoCurrentWeek, pressedScale = 0.96f)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
-                Text(
-                    subtitle,
-                    style = Tok.TypeScale.caption,
-                    color = AppText.secondary(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text("回到本周", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium), color = AppColor.accent())
             }
-            Spacer(Modifier.weight(1f))
-            if (hasEntries && !isCurrentWeek && !needsStartDate) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(AppColor.accentSubtle())
-                        .pressableClick(onClick = onGoCurrentWeek, pressedScale = 0.96f)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text("回到本周", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium), color = AppColor.accent())
-                }
-                Spacer(Modifier.width(Tok.Space.xs))
-            }
-            Box {
-                AppIconButton(
-                    icon = Icons.Rounded.MoreVert,
-                    contentDescription = "更多",
-                    onClick = { menuOpen = true },
-                )
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            Spacer(Modifier.width(Tok.Space.xs))
+        }
+        if (hasEntries) {
+            AppIconButton(Icons.Rounded.Add, contentDescription = "添加课程", onClick = onAddCourse)
+            AppIconButton(Icons.Rounded.UploadFile, contentDescription = "导入课表", onClick = onImport)
+        }
+        Box {
+            AppIconButton(
+                icon = Icons.Rounded.MoreVert,
+                contentDescription = "更多",
+                onClick = { menuOpen = true },
+            )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (!hasEntries) {
                     DropdownMenuItem(
                         text = { Text("添加课程", style = Tok.TypeScale.body) },
                         leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(20.dp)) },
@@ -594,91 +555,37 @@ private fun TimetableTopBar(
                         leadingIcon = { Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(20.dp)) },
                         onClick = { menuOpen = false; onImport() },
                     )
-                    DropdownMenuItem(
-                        text = { Text("切换学期 · $termName", style = Tok.TypeScale.body) },
-                        leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, modifier = Modifier.size(20.dp)) },
-                        onClick = { menuOpen = false; onTermClick() },
-                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("切换学期 · $termName", style = Tok.TypeScale.body) },
+                    leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuOpen = false; onTermClick() },
+                )
+                if (hasEntries) {
                     DropdownMenuItem(
                         text = { Text(if (showWeekend) "只显示工作日" else "显示周末", style = Tok.TypeScale.body) },
                         leadingIcon = { Icon(Icons.Rounded.EventBusy, null, modifier = Modifier.size(20.dp)) },
                         onClick = { menuOpen = false; onToggleWeekend() },
                     )
+                }
+                DropdownMenuItem(
+                    text = { Text(scheduleLabel?.let { "上课时间 · $it" } ?: "设置上课时间", style = Tok.TypeScale.body) },
+                    leadingIcon = { Icon(Icons.Rounded.Schedule, null, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuOpen = false; onScheduleClick() },
+                )
+                if (hasEntries && scheduleAvailable) {
                     DropdownMenuItem(
-                        text = { Text(scheduleLabel?.let { "上课时间 · $it" } ?: "设置上课时间", style = Tok.TypeScale.body) },
-                        leadingIcon = { Icon(Icons.Rounded.Schedule, null, modifier = Modifier.size(20.dp)) },
-                        onClick = { menuOpen = false; onScheduleClick() },
+                        text = { Text(if (style == WeekStyle.GRID) "切换为时间轴样式" else "切换为网格样式", style = Tok.TypeScale.body) },
+                        leadingIcon = { Icon(Icons.Rounded.ViewAgenda, null, modifier = Modifier.size(20.dp)) },
+                        onClick = { menuOpen = false; onToggleStyle() },
                     )
-                    if (scheduleAvailable) {
-                        DropdownMenuItem(
-                            text = { Text(if (style == WeekStyle.GRID) "周视图：时间轴样式" else "周视图：网格样式", style = Tok.TypeScale.body) },
-                            leadingIcon = { Icon(Icons.Rounded.ViewAgenda, null, modifier = Modifier.size(20.dp)) },
-                            onClick = { menuOpen = false; onToggleStyle() },
-                        )
-                    }
-                    if (needsStartDate) {
-                        DropdownMenuItem(
-                            text = { Text("设置开学日", style = Tok.TypeScale.body) },
-                            leadingIcon = { Icon(Icons.Rounded.DateRange, null, modifier = Modifier.size(20.dp)) },
-                            onClick = { menuOpen = false; onSetStartDate() },
-                        )
-                    }
                 }
-            }
-        }
-
-        // 第二行：视图切换分段 + 周切换（有课表时才显示）
-        if (hasEntries) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Tok.Space.page)
-                    .padding(bottom = Tok.Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(AppColor.surface())
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    ViewMode.entries.forEach { m ->
-                        val active = m == mode
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (active) AppColor.accent() else Color.Transparent)
-                                .pressableClick(onClick = { onModeChange(m) }, pressedScale = 0.96f)
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                m.label,
-                                style = Tok.TypeScale.caption.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
-                                color = if (active) AppColor.onAccent() else AppText.secondary(),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                if (mode == ViewMode.WEEK || needsStartDate) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(AppColor.surface())
-                            .padding(horizontal = 2.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppStepButton("−", onClick = { onWeekChange(week - 1) }, contentDescription = "上一周")
-                        Column(
-                            Modifier.widthIn(min = 66.dp, max = 100.dp).padding(horizontal = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text("第 $week 周", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary(), maxLines = 1)
-                            Text(if (needsStartDate) "未设开学日" else (rangeLabel ?: ""), style = Tok.TypeScale.micro, fontSize = 9.sp, color = AppText.tertiary(), maxLines = 1)
-                        }
-                        AppStepButton("+", onClick = { onWeekChange(week + 1) }, contentDescription = "下一周")
-                    }
+                if (needsStartDate) {
+                    DropdownMenuItem(
+                        text = { Text("设置开学日", style = Tok.TypeScale.body) },
+                        leadingIcon = { Icon(Icons.Rounded.DateRange, null, modifier = Modifier.size(20.dp)) },
+                        onClick = { menuOpen = false; onSetStartDate() },
+                    )
                 }
             }
         }
