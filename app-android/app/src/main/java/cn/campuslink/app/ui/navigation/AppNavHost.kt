@@ -162,9 +162,10 @@ fun AppBottomBar(
         label = "floatingDockSlide",
     )
     val darkTheme = isSystemInDarkTheme()
-    val glassTop = if (darkTheme) Color(0xFF27314D).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.86f)
-    val glassBottom = if (darkTheme) Color(0xFF1A2238).copy(alpha = 0.78f) else Color(0xFFF7F9FF).copy(alpha = 0.74f)
-    val glassEdge = if (darkTheme) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.90f)
+    // 真正通透的磨砂：低不透明度让下方页面内容透出来，四个 Tab 统一质感
+    val glassTop = if (darkTheme) Color(0xFF27314D).copy(alpha = 0.46f) else Color.White.copy(alpha = 0.42f)
+    val glassBottom = if (darkTheme) Color(0xFF1A2238).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.28f)
+    val glassEdge = if (darkTheme) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.62f)
     val glassBrush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(glassTop, glassBottom))
 
     Row(
@@ -190,8 +191,8 @@ fun AppBottomBar(
                     .shadow(
                         elevation = 16.dp,
                         shape = dockShape,
-                        ambientColor = Color.Black.copy(alpha = 0.10f),
-                        spotColor = Color.Black.copy(alpha = 0.18f),
+                        ambientColor = Color.Black.copy(alpha = 0.06f),
+                        spotColor = Color.Black.copy(alpha = 0.10f),
                     )
                     .background(glassBrush, dockShape)
                     .border(1.dp, glassEdge, dockShape),
@@ -212,13 +213,8 @@ fun AppBottomBar(
                         .offset(x = itemWidth * indicatorFraction)
                         .width(itemWidth)
                         .fillMaxHeight()
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = cardShape,
-                            ambientColor = accent.copy(alpha = 0.30f),
-                            spotColor = accent.copy(alpha = 0.38f),
-                        )
-                        .background(accent, cardShape),
+                        .background(accent.copy(alpha = 0.18f), cardShape)
+                        .border(1.dp, accent.copy(alpha = 0.38f), cardShape),
                 )
                 Row(
                     Modifier.fillMaxSize(),
@@ -226,7 +222,7 @@ fun AppBottomBar(
                 ) {
                     items.forEach { item ->
                         val selected = currentRoute == item.route
-                        val fg = if (selected) AppColor.onAccent() else AppText.primary()
+                        val fg = if (selected) accent else AppText.primary()
                         Column(
                             Modifier
                                 .weight(1f)
@@ -255,7 +251,7 @@ fun AppBottomBar(
                                             .offset(x = 2.dp, y = (-1).dp)
                                             .size(7.dp)
                                             .background(
-                                                if (selected) AppColor.onAccent() else AppColor.warning(),
+                                                if (selected) accent else AppColor.warning(),
                                                 RoundedCornerShape(999.dp),
                                             ),
                                     )

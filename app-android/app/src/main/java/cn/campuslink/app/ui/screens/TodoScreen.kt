@@ -682,10 +682,11 @@ private fun ChaoxingSection(
             return@Column
         }
 
-        // 竖向任务列表：每行完整显示标题、课程与截止时间（横向时间轴在小屏上会被截断）
-        LearnTaskList(
+        // 学习通作业 / 考试：保持原来的横向时间轴（用户明确要求不变）
+        LearnTimelineStrip(
             tasks = state.tasks.map { it.toEntity() },
             onOpen = onOpen,
+            horizontalPadding = 0.dp,
         )
 
         // 章节任务点：作业有截止时间能排在轴上，任务点没有 ——
