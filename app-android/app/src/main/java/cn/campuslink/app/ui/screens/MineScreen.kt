@@ -139,7 +139,8 @@ fun MineScreen(
                 .fillMaxSize()
                 .verticalScroll(scroll)
                 .padding(horizontal = Tok.Space.page)
-                .padding(bottom = Tok.Space.xxl),
+                // 底部留出悬浮胶囊导航的高度，最后一项可以滚到胶囊上方
+                .padding(bottom = 118.dp),
         ) {
             // ---------- 身份 Hero 卡 ----------
             HeroIdentityCard(vm, state, onOpenAccount = onOpenAccount)

@@ -322,7 +322,7 @@ private fun AppNavGraph(
                 }
                 cn.campuslink.app.ui.screens.QuizHomeScreen(
                     vm = quizVm,
-                    modifier = Modifier.padding(padding),
+                    modifier = Modifier.padding(padding).tabContentInsets(),
                     onOpenBank = { bankId ->
                         nav.navigate("${Routes.QUIZ_BANK}/$bankId") { launchSingleTop = true }
                     },
@@ -597,13 +597,11 @@ private fun SyncRouteWithState(
 }
 
 /**
- * 一级页外壳：底部导航 + 系统栏内边距。
+ * 一级页外壳：悬浮磨砂胶囊导航。
  *
- * `contentWindowInsets = WindowInsets(0, 0, 0, 0)`：默认 Scaffold 会把状态栏和
- * 导航栏内边距一起塞进 padding —— 状态栏高度在底部没问题，但**顶部**状态栏
- * 同样被加进 padding，导致内容整体下移、顶部标题与系统时间重叠（实测）。
- * 这里把窗口内边距全部置零，只保留我们自己的底栏（底栏内部自带 navigationBarsPadding），
- * 顶部状态栏由 ChromeInsets 统一交给一级页面处理。
+ * 胶囊**浮在页面之上**：内容铺满整屏、从胶囊下方穿过（磨砂透明质感来自这里），
+ * 导航叠在最上层（BottomCenter）。各页面自己的列表底部已留出滚动余量，
+ * 最后一项不会被胶囊挡住。
  */
 @Composable
 private fun TabScaffold(
@@ -612,21 +610,19 @@ private fun TabScaffold(
     hasTodoDot: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
+    Box(Modifier.fillMaxSize()) {
+        content(PaddingValues(0.dp))
+        Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             AppBottomBar(
                 currentRoute = currentRoute,
                 onSelect = { route -> nav.navigateToTab(route) },
                 hasTodoDot = hasTodoDot,
             )
-        },
-    ) { padding ->
-        content(padding)
+        }
     }
 }
 
-/** 一级页面的系统栏安全区：顶部状态栏 + 底部导航栏 */
+/** 一级页面的系统栏安全区：顶部状态栏 */
 private fun Modifier.tabContentInsets(): Modifier =
     this.statusBarsPadding()
 

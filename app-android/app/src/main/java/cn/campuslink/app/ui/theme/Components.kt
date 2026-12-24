@@ -257,6 +257,7 @@ fun AppButton(
     val minH = if (kind == AppButtonKind.Text) 36.dp else Tok.Size.buttonPrimary
     val border = if (kind == AppButtonKind.Danger) BorderStroke(1.dp, fg.copy(alpha = 0.35f)) else null
 
+    val isText = kind == AppButtonKind.Text
     Surface(
         modifier = modifier.heightIn(min = minH),
         shape = shape,
@@ -265,10 +266,15 @@ fun AppButton(
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
+                // 行内文字按钮（Text）按内容宽度收紧：之前无条件 fillMaxWidth 会让
+                // 顶栏/列表里的「退出」「刷新」被拉成通栏大按钮（实测）
+                .then(if (isText) Modifier else Modifier.fillMaxWidth())
                 .pressableClick(onClick = onClick, enabled = active, pressedScale = 0.97f)
                 .heightIn(min = minH)
-                .padding(horizontal = Tok.Space.lg, vertical = Tok.Space.sm),
+                .padding(
+                    horizontal = if (isText) Tok.Space.sm else Tok.Space.lg,
+                    vertical = if (isText) 0.dp else Tok.Space.sm,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (loading) {

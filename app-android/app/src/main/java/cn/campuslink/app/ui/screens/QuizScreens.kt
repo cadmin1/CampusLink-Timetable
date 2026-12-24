@@ -7,6 +7,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,6 +56,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -130,7 +134,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 /** 刷题首页（v4 重设计）：固定概览区 + 一体化浅卡片题库区，取消「两层相互遮挡」 */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun QuizHomeScreen(
     vm: QuizViewModel,
@@ -175,11 +179,15 @@ fun QuizHomeScreen(
     val density = androidx.compose.ui.platform.LocalDensity.current
     var actualHpx by remember { mutableStateOf(0f) }
     var draggingSheet by remember { mutableStateOf(false) }
+    // 是否处于「完全覆盖」档：只在手势结束吸附时更新（拖动过程中不变），
+    // 用来决定 Surface 上的 draggable 是否让位给列表滚动 —— 否则拖到一半 draggable 被临时启用会抢走手势
+    var sheetFullCover by remember { mutableStateOf(false) }
     var sheetOffset by remember { mutableStateOf(0f) } // 面板顶边 translationY：0 = 完全覆盖，restPx = 静止
     var restPx by remember { mutableStateOf(0f) }
     LaunchedEffect(actualHpx) {
         if (actualHpx > 0f) {
-            restPx = actualHpx * 0.75f
+            // 静止浅层：面板顶边在 73% 处（露出约 27%），标题行刚好浮在底部悬浮胶囊上方
+            restPx = actualHpx * 0.73f
             if (sheetOffset == 0f) sheetOffset = restPx
         }
     }
@@ -193,6 +201,54 @@ fun QuizHomeScreen(
     val sheetCorner = (cover * 28f).dp
     val sheetShadow = (cover * 18f).dp
     val bgScale = 1f - cover * 0.04f
+
+    // 列表滚到顶后继续下拉 → 面板顺势回落（不需要先找把手）
+    val sheetNested = remember {
+        object : NestedScrollConnection {
+            // 列表滚到顶后继续下拉：LazyColumn 无法消费的位移在这里被面板接管
+            // （列表已关闭边缘回弹效果，所以 available 能完整传到这里）
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y > 0f && restPx > 0f && sheetOffset < restPx) {
+                    val delta = available.y.coerceAtMost(restPx - sheetOffset)
+                    if (delta > 0f) {
+                        draggingSheet = true
+                        sheetOffset += delta
+                        return Offset(0f, delta)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (draggingSheet) {
+                    draggingSheet = false
+                    val covered = sheetOffset < restPx * 0.40f
+                    sheetOffset = if (covered) 0f else restPx
+                    sheetFullCover = covered
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    // 拖动面板：跟手移动 + 松手吸附（超过 40% 行程切到另一档）
+    val onSheetDrag: (Float) -> Unit = { delta ->
+        draggingSheet = true
+        val next = (sheetOffset + delta).coerceIn(0f, restPx)
+        if (next != sheetOffset) sheetOffset = next
+    }
+    val onSheetDragEnd: () -> Unit = {
+        if (draggingSheet) {
+            draggingSheet = false
+            val covered = sheetOffset < restPx * 0.40f
+            sheetOffset = if (covered) 0f else restPx
+            sheetFullCover = covered
+        }
+    }
 
     Box(
         modifier
@@ -303,28 +359,17 @@ fun QuizHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { translationY = sheetOffsetAnim }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull() ?: continue
-                            if (change.pressed && change.previousPressed) {
-                                val dy = change.position.y - change.previousPosition.y
-                                val fromHeader = change.position.y < 110.dp.toPx()
-                                if (dy != 0f && (sheetOffset > 2f || (dy > 0f && fromHeader))) {
-                                    draggingSheet = true
-                                    sheetOffset = (sheetOffset + dy).coerceIn(0f, restPx)
-                                    change.consume()
-                                }
-                            } else if (!change.pressed) {
-                                if (draggingSheet || (restPx > 0f && sheetOffset > 0f && sheetOffset < restPx)) {
-                                    draggingSheet = false
-                                    sheetOffset = if (sheetOffset < restPx * 0.5f) 0f else restPx
-                                }
-                            }
-                        }
-                    }
-                },
+                .nestedScroll(sheetNested)
+                // 用 draggable 接管纵向拖动：手指在面板任意位置上下滑都能跟手，
+                // 展开后列表已滚到顶时继续下拉也由它把面板拉回浅层（不依赖把手）
+                .draggable(
+                    state = rememberDraggableState(onSheetDrag),
+                    orientation = Orientation.Vertical,
+                    // 完全覆盖档下把手势让给 LazyColumn（滚到顶后由嵌套滚动桥接管下拉回落）；
+                    // 用吸附后的稳定标志而不是实时 cover，避免拖到一半被重新启用的 draggable 抢走手势
+                    enabled = !sheetFullCover,
+                    onDragStopped = { onSheetDragEnd() },
+                ),
             shape = RoundedCornerShape(topStart = sheetCorner, topEnd = sheetCorner),
             color = AppColor.page(),
             shadowElevation = sheetShadow,
@@ -334,12 +379,22 @@ fun QuizHomeScreen(
                     .fillMaxSize()
                     .background(AppColor.page(), RoundedCornerShape(topStart = sheetCorner, topEnd = sheetCorner)),
             ) {
+                // 顶部可拖拽区（把手 + 标题行）：展开后从这个区域下滑也能直接收回浅层
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .draggable(
+                            state = rememberDraggableState(onSheetDrag),
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { onSheetDragEnd() },
+                        ),
+                ) {
                 // 把手：随分层进度淡入（静止时没有浮层接缝，只留一句轻提示）
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = cover }
-                        .padding(vertical = Tok.Space.xs),
+                        .padding(top = Tok.Space.xs, bottom = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -351,7 +406,7 @@ fun QuizHomeScreen(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = Tok.Space.page)
-                        .padding(top = Tok.Space.xs, bottom = Tok.Space.xs),
+                        .padding(top = 2.dp, bottom = Tok.Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -362,6 +417,25 @@ fun QuizHomeScreen(
                             style = Tok.TypeScale.caption,
                             color = AppText.tertiary(),
                         )
+                    }
+                    // 展开后给一个「收起」按钮：一键回到一级页面，不用费力找把手
+                    if (cover > 0.05f) {
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(AppColor.inset())
+                                .pressableClick(onClick = { sheetOffset = restPx; sheetFullCover = false }, pressedScale = 0.94f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "收起我的题库",
+                                tint = AppText.secondary(),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(Tok.Space.sm))
                     }
                     Box(
                         Modifier
@@ -374,7 +448,9 @@ fun QuizHomeScreen(
                         Text("+ 新建题库", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Bold), color = AppColor.onAccent())
                     }
                 }
-                if (bankCourseGroups.size > 1) {
+                }
+                // 课程筛选只在展开到一定高度后出现：静止浅层只露标题行，不把筛选条挤到胶囊下面
+                if (bankCourseGroups.size > 1 && cover > 0.35f) {
                     androidx.compose.foundation.lazy.LazyRow(
                         contentPadding = PaddingValues(horizontal = Tok.Space.page, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
@@ -385,8 +461,8 @@ fun QuizHomeScreen(
                             FilterPill("$course (${list.size})", bankCourseFilter == course) { bankCourseFilter = course }
                         }
                     }
+                    Spacer(Modifier.height(Tok.Space.xs))
                 }
-                Spacer(Modifier.height(Tok.Space.xs))
 
                 if (state.banks.isEmpty()) {
                     Column(
@@ -408,10 +484,19 @@ fun QuizHomeScreen(
                         }
                     }
                 } else {
+                    // 关闭列表的边缘回弹效果：滚到顶后继续下拉的位移留给「把面板拉回浅层」
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.foundation.LocalOverscrollConfiguration provides null,
+                    ) {
                     androidx.compose.foundation.lazy.LazyColumn(
                         state = bankListState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        userScrollEnabled = cover > 0.98f,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            // 静止浅层只露标题行；开始上滑后列表才渐显，避免半个卡片卡在胶囊下面
+                            .graphicsLayer { alpha = ((cover - 0.12f) / 0.25f).coerceIn(0f, 1f) },
+                        // 用吸附后的稳定标志：拖动拉回过程中不能中途翻转，否则滚动会把手势打断
+                        userScrollEnabled = sheetFullCover,
                         contentPadding = PaddingValues(
                             start = Tok.Space.page,
                             end = Tok.Space.page,
@@ -452,6 +537,7 @@ fun QuizHomeScreen(
                                 error = state.shareError,
                             )
                         }
+                    }
                     }
                 }
             }

@@ -49,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.campuslink.app.R
 import cn.campuslink.app.ui.theme.AppColor
 import cn.campuslink.app.ui.theme.AppText
@@ -154,55 +155,60 @@ fun AppBottomBar(
     val selectedIndex = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val reduceMotion = LocalReduceMotion.current
     val accent = AppColor.accent()
-    val cardShape = RoundedCornerShape(15.dp)
-    val dockShape = RoundedCornerShape(28.dp)
+    val cardShape = RoundedCornerShape(999.dp)
+    val dockShape = RoundedCornerShape(999.dp)
     val indicatorFraction by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = if (reduceMotion) tween(0) else Motion.gentle(),
         label = "floatingDockSlide",
     )
     val darkTheme = isSystemInDarkTheme()
-    // 真正通透的磨砂：低不透明度让下方页面内容透出来，四个 Tab 统一质感
-    val glassTop = if (darkTheme) Color(0xFF27314D).copy(alpha = 0.46f) else Color.White.copy(alpha = 0.42f)
-    val glassBottom = if (darkTheme) Color(0xFF1A2238).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.28f)
-    val glassEdge = if (darkTheme) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.62f)
-    val glassBrush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(glassTop, glassBottom))
+    // 磨砂质感：顶部偏亮、底部透出内容；兼顾下方文字滚动经过时的可读性
+    val glassTop = if (darkTheme) Color(0xFF27314D).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.80f)
+    val glassBottom = if (darkTheme) Color(0xFF141B2E).copy(alpha = 0.54f) else Color.White.copy(alpha = 0.58f)
+    val glassEdge = if (darkTheme) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.92f)
+    val glassBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(glassTop, glassTop.copy(alpha = glassTop.alpha * 0.82f), glassBottom),
+    )
 
     Row(
         Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp)
-            .padding(bottom = 8.dp),
+            .padding(horizontal = 30.dp)
+            .padding(bottom = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BoxWithConstraints(
             Modifier
+                // 注意顺序：先 widthIn 再 fillMaxWidth，宽屏下封顶 320dp，窄屏两侧留白 → 真正的悬浮胶囊
+                .widthIn(max = 320.dp)
                 .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .height(66.dp)
+                .height(64.dp)
                 .selectableGroup(),
         ) {
-            // 磨砂胶囊：阴影 + 半透明渐层 + 顶部高光 + 1dp 亮边
+            // 磨砂胶囊：柔和投影 + 半透明玻璃渐层 + 1dp 高亮描边 + 顶部反光
             Box(
                 Modifier
                     .fillMaxSize()
                     .shadow(
-                        elevation = 16.dp,
+                        elevation = 18.dp,
                         shape = dockShape,
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.10f),
+                        ambientColor = Color.Black.copy(alpha = 0.10f),
+                        spotColor = Color.Black.copy(alpha = 0.14f),
                     )
                     .background(glassBrush, dockShape)
                     .border(1.dp, glassEdge, dockShape),
             )
+            // 顶部高光条：只在胶囊上沿中间一段，模拟玻璃反光
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .padding(top = 1.dp)
                     .height(1.dp)
-                    .padding(horizontal = 24.dp)
-                    .background(glassEdge.copy(alpha = 0.8f)),
+                    .padding(horizontal = 34.dp)
+                    .background(glassEdge.copy(alpha = 0.9f)),
             )
 
             // 内层：选中书签 + 四个 Tab
@@ -213,8 +219,8 @@ fun AppBottomBar(
                         .offset(x = itemWidth * indicatorFraction)
                         .width(itemWidth)
                         .fillMaxHeight()
-                        .background(accent.copy(alpha = 0.18f), cardShape)
-                        .border(1.dp, accent.copy(alpha = 0.38f), cardShape),
+                        .background(accent.copy(alpha = 0.16f), cardShape)
+                        .border(1.dp, accent.copy(alpha = 0.30f), cardShape),
                 )
                 Row(
                     Modifier.fillMaxSize(),
@@ -243,13 +249,13 @@ fun AppBottomBar(
                                     item.icon,
                                     contentDescription = null,
                                     tint = fg,
-                                    modifier = Modifier.size(21.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 if (item == TabItem.TODOS && hasTodoDot) {
                                     Box(
                                         Modifier
                                             .offset(x = 2.dp, y = (-1).dp)
-                                            .size(7.dp)
+                                            .size(6.dp)
                                             .background(
                                                 if (selected) accent else AppColor.warning(),
                                                 RoundedCornerShape(999.dp),
@@ -260,7 +266,7 @@ fun AppBottomBar(
                             Spacer(Modifier.height(1.dp))
                             Text(
                                 stringResource(item.labelRes),
-                                style = Tok.TypeScale.micro,
+                                style = Tok.TypeScale.micro.copy(fontSize = 10.sp, lineHeight = 13.sp),
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = fg,
                                 maxLines = 1,

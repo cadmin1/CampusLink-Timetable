@@ -27,6 +27,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -244,28 +250,26 @@ fun TodoScreen(
             } else {
                 item(key = "my-todos-section") {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = Tok.Space.xs, top = Tok.Space.sm),
+                        Modifier.fillMaxWidth().padding(start = Tok.Space.xs, end = Tok.Space.xs, top = Tok.Space.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("我的待办", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
+                        Text("我的待办", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary(), modifier = Modifier.weight(1f))
+                        Text(
+                            "${open.size} 件待办",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.tertiary(),
+                        )
                     }
                 }
                 groups.forEach { (label, list) ->
                     item(key = "header-$label") { GroupHeader(label, list.size) }
-                    items(list, key = { it.todoId }) { todo ->
-                        // animateItem：勾选后行会平滑移到「已完成」组，
-                        // 而不是整列表闪一下重新排。
-                        SwipeToDelete(
-                            modifier = Modifier.animateItem(),
-                            onDelete = { vm.deleteTodo(todo.todoId) },
-                        ) {
-                            TodoRow(
-                                todo = todo,
-                                onToggle = { vm.toggleTodo(todo.todoId, !todo.done) },
-                                onClick = { editing = todo; editorOpen = true },
-                                onDelete = { vm.deleteTodo(todo.todoId) },
-                            )
-                        }
+                    item(key = "group-$label") {
+                        TodoGroupCard(
+                            todos = list,
+                            onToggle = { vm.toggleTodo(it.todoId, !it.done) },
+                            onClick = { editing = it; editorOpen = true },
+                            onDelete = { vm.deleteTodo(it.todoId) },
+                        )
                     }
                 }
             }
@@ -287,18 +291,13 @@ fun TodoScreen(
                     }
                 }
                 if (showDone) {
-                    items(done, key = { it.todoId }) { todo ->
-                        SwipeToDelete(
-                            modifier = Modifier.animateItem(),
-                            onDelete = { vm.deleteTodo(todo.todoId) },
-                        ) {
-                            TodoRow(
-                                todo = todo,
-                                onToggle = { vm.toggleTodo(todo.todoId, !todo.done) },
-                                onClick = { editing = todo; editorOpen = true },
-                                onDelete = { vm.deleteTodo(todo.todoId) },
-                            )
-                        }
+                    item(key = "done-group") {
+                        TodoGroupCard(
+                            todos = done,
+                            onToggle = { vm.toggleTodo(it.todoId, !it.done) },
+                            onClick = { editing = it; editorOpen = true },
+                            onDelete = { vm.deleteTodo(it.todoId) },
+                        )
                     }
                 }
             }
@@ -345,7 +344,8 @@ fun TodoScreen(
         onClick = { editing = null; editorOpen = true },
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .padding(Tok.Space.lg),
+            // 悬浮胶囊导航占位：FAB 抬高到胶囊上方，避免叠在导航上
+            .padding(end = Tok.Space.lg, bottom = 104.dp),
         shape = androidx.compose.foundation.shape.CircleShape,
         containerColor = AppColor.accent(),
         contentColor = AppColor.onAccent(),
@@ -515,19 +515,29 @@ private fun ChaoxingSection(
     onOpenCourseGrade: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-        // 顶部一行：来源标题 + 刷新 / 退出
+        // 来源标题行：登录后右侧只放两个 36dp 紧凑圆形按钮（刷新 / 更多），
+        // 不再用通栏文字按钮，「退出登录」收进更多菜单里
+        var moreOpen by remember { mutableStateOf(false) }
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Tok.Space.xs),
+                .padding(start = Tok.Space.xs, end = Tok.Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "学习通作业与考试",
-                style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
-                color = AppText.primary(),
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "学习通作业与考试",
+                    style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
+                    color = AppText.primary(),
+                )
+                if (state.loggedIn) {
+                    Text(
+                        if (state.tasks.isEmpty()) "已连接学习通 · 暂无待交" else "已连接学习通 · ${state.tasks.size} 项待交",
+                        style = Tok.TypeScale.micro,
+                        color = AppText.tertiary(),
+                    )
+                }
+            }
             if (state.refreshing) {
                 CircularProgressIndicator(
                     Modifier.size(Tok.Space.lg),
@@ -535,10 +545,50 @@ private fun ChaoxingSection(
                     color = AppColor.accent(),
                 )
             } else if (state.loggedIn) {
-                // 没有登出入口的话，换账号/借手机用都没法收尾 ——
-                // 学习通 cookie 还留在本机，下一个人能直接看到你的作业
-                AppButton(text = "退出", onClick = onLogout, kind = AppButtonKind.Text)
-                AppButton(text = "刷新", onClick = onRefresh, kind = AppButtonKind.Text)
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(AppColor.accentSubtle())
+                        .pressableClick(onClick = onRefresh, pressedScale = 0.92f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "刷新学习通",
+                        tint = AppColor.accent(),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(Tok.Space.xs))
+                Box {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .pressableClick(onClick = { moreOpen = true }, pressedScale = 0.92f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreHoriz,
+                            contentDescription = "学习通更多操作",
+                            tint = AppText.secondary(),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("刷新学习通", style = Tok.TypeScale.body) },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(20.dp)) },
+                            onClick = { moreOpen = false; onRefresh() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("退出学习通登录", style = Tok.TypeScale.body, color = AppColor.danger()) },
+                            leadingIcon = { Icon(Icons.Rounded.Logout, null, modifier = Modifier.size(20.dp), tint = AppColor.danger()) },
+                            onClick = { moreOpen = false; onLogout() },
+                        )
+                    }
+                }
             }
         }
 
@@ -770,7 +820,6 @@ private fun SwipeToDelete(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clip(Tok.Radii.lgShape)
                     .background(AppColor.danger().copy(alpha = 0.12f))
                     .padding(horizontal = Tok.Space.xl),
                 contentAlignment = Alignment.CenterEnd,
@@ -790,23 +839,30 @@ private fun SwipeToDelete(
 
 @Composable
 private fun GroupHeader(label: String, count: Int) {
+    val accent = when (label) {
+        "已过期" -> AppColor.danger()
+        "今天" -> AppColor.accent()
+        else -> AppText.tertiary()
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = Tok.Space.sm, bottom = Tok.Space.xxs),
+            .padding(start = Tok.Space.xs, end = Tok.Space.xs, top = Tok.Space.md, bottom = Tok.Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(12.dp)
+                .background(accent, RoundedCornerShape(999.dp)),
+        )
+        Spacer(Modifier.width(6.dp))
         Text(
             label,
-            style = Tok.TypeScale.micro,
-            fontWeight = FontWeight.SemiBold,
-            color = if (label == "已过期") {
-                AppColor.danger()
-            } else {
-                AppText.secondary()
-            },
+            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+            color = if (label == "已过期") AppColor.danger() else if (label == "今天") AppColor.accent() else AppText.secondary(),
         )
-        Spacer(Modifier.width(Tok.Space.xs))
+        Spacer(Modifier.width(6.dp))
         Text(
             "$count",
             style = Tok.TypeScale.micro,
@@ -816,88 +872,123 @@ private fun GroupHeader(label: String, count: Int) {
 }
 
 /**
- * 一条待办（v2 · 轻量列表行）。
+ * 一组待办：一张干净的白色圆角卡片，里面用细分隔线逐行排列。
  *
- * 之前是 16dp 内边距的大白卡片 + 粗描边，一条占 90dp+，列表看着肥大。
- * 现在改成紧凑的列表行：白底圆角（14dp）+ 极细描边，单行高度约 64dp；
- * 勾选框 44dp 热区保持不变（最高频动作）；左侧用 3dp 优先级色条区分紧急/重要；
- * 删除改为右滑而不是每行挂一个 X，视觉更干净。
+ * 相比「每条一张带描边的小卡片」，整组共用一张卡片后列表不再满是边框，
+ * 看起来像一本清单而不是一堆碎片。
+ */
+@Composable
+private fun TodoGroupCard(
+    todos: List<LocalTodo>,
+    onToggle: (LocalTodo) -> Unit,
+    onClick: (LocalTodo) -> Unit,
+    onDelete: (LocalTodo) -> Unit,
+) {
+    Surface(
+        shape = Tok.Radii.lgShape,
+        color = AppColor.surface(),
+        border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            todos.forEachIndexed { index, todo ->
+                SwipeToDelete(onDelete = { onDelete(todo) }) {
+                    TodoRow(
+                        todo = todo,
+                        onToggle = { onToggle(todo) },
+                        onClick = { onClick(todo) },
+                    )
+                }
+                if (index != todos.lastIndex) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = Tok.Space.md)
+                            .height(0.75.dp)
+                            .background(AppColor.separator().copy(alpha = 0.6f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 一条待办（v3 · 清单行）。
+ *
+ * 放在 [TodoGroupCard] 里使用：行本身不再套卡片，靠分隔线分行。
+ * 左侧圆角方形勾选框（44dp 热区），中间标题 + 课程/时间一行，
+ * 紧急/重要只靠勾选框颜色与标题前的小圆点提示，右侧一个轻箭头表示可点开编辑。
  */
 @Composable
 private fun TodoRow(
     todo: LocalTodo,
     onToggle: () -> Unit,
     onClick: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     val accent = when (todo.priority) {
         LocalTodo.PRIORITY_URGENT -> AppColor.danger()
         LocalTodo.PRIORITY_IMPORTANT -> AppColor.warning()
         else -> null
     }
+    val checkShape = RoundedCornerShape(7.dp)
 
-    Surface(
-        shape = Tok.Radii.mdShape,
-        color = AppColor.surface(),
-        border = androidx.compose.foundation.BorderStroke(0.75.dp, AppColor.separator().copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth().pressableClick(onClick = onClick, pressedScale = 0.995f),
+    Row(
+        Modifier
+            .fillMaxWidth()
+            // 行本身要有实底：SwipeToDelete 的红色删除图层垫在后面，透明行会把红色透出来
+            .background(AppColor.surface())
+            .pressableClick(onClick = onClick, pressedScale = 0.995f)
+            .padding(end = Tok.Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        // 勾选：44dp 热区
+        Box(
+            Modifier
+                .size(Tok.Size.touch)
+                .clickable(onClick = onToggle),
+            contentAlignment = Alignment.Center,
         ) {
-            // 优先级色条（仅未完成且设置了优先级时显示）
-            if (accent != null && !todo.done) {
-                Box(
-                    Modifier
-                        .width(3.dp)
-                        .height(34.dp)
-                        .background(accent, RoundedCornerShape(999.dp))
-                        .padding(start = 0.dp),
-                )
-                Spacer(Modifier.width(Tok.Space.xs))
-            } else {
-                Spacer(Modifier.width(Tok.Space.xs))
-            }
-
-            // 勾选：44dp 热区
             Box(
                 Modifier
-                    .size(Tok.Size.touch)
-                    .clickable(onClick = onToggle),
+                    .size(22.dp)
+                    .clip(checkShape)
+                    .border(
+                        width = if (todo.done) 0.dp else 1.5.dp,
+                        color = accent ?: AppText.tertiary().copy(alpha = 0.75f),
+                        shape = checkShape,
+                    )
+                    .background(
+                        if (todo.done) AppColor.accent() else Color.Transparent,
+                        checkShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .size(19.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = if (todo.done) 0.dp else 1.5.dp,
-                            color = accent ?: AppText.tertiary(),
-                            shape = CircleShape,
-                        )
-                        .background(
-                            if (todo.done) AppColor.accent() else androidx.compose.ui.graphics.Color.Transparent,
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (todo.done) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = "已完成",
-                            tint = AppColor.onAccent(),
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
+                if (todo.done) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = "已完成",
+                        tint = AppColor.onAccent(),
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
+        }
 
-            Column(
-                Modifier
-                    .weight(1f)
-                    .padding(vertical = Tok.Space.sm),
-            ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(vertical = Tok.Space.sm + 2.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (accent != null && !todo.done) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .background(accent, CircleShape),
+                    )
+                    Spacer(Modifier.width(Tok.Space.xs))
+                }
                 Text(
                     todo.title,
                     style = Tok.TypeScale.callout,
@@ -907,38 +998,36 @@ private fun TodoRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val meta = buildList {
-                    todo.courseName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    todo.dueDate?.let { d ->
-                        val date = runCatching { LocalDate.parse(d) }.getOrNull()
-                        val today = LocalDate.now()
-                        if (date != null && date != today && date != today.plusDays(1)) {
-                            add(date.format(DateTimeFormatter.ofPattern("M月d日")))
-                        }
-                    }
-                    todo.dueTime?.let { add(it) }
-                }
-                if (meta.isNotEmpty()) {
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        meta.joinToString(" · "),
-                        style = Tok.TypeScale.caption,
-                        color = AppText.tertiary(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-
-            if (accent != null && !todo.done) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .background(accent, CircleShape),
+            val meta = buildList {
+                todo.courseName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                todo.dueDate?.let { d ->
+                    val date = runCatching { LocalDate.parse(d) }.getOrNull()
+                    val today = LocalDate.now()
+                    if (date != null && date != today && date != today.plusDays(1)) {
+                        add(date.format(DateTimeFormatter.ofPattern("M月d日")))
+                    }
+                }
+                todo.dueTime?.let { add(it) }
+            }
+            if (meta.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    meta.joinToString(" · "),
+                    style = Tok.TypeScale.caption,
+                    color = AppText.tertiary(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(Tok.Space.xs))
         }
+
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = "编辑待办",
+            tint = AppText.tertiary().copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
