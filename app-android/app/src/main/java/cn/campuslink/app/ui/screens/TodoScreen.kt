@@ -89,6 +89,7 @@ import cn.campuslink.app.ui.theme.AppButton
 import cn.campuslink.app.ui.theme.AppButtonKind
 import cn.campuslink.app.ui.theme.AppCard
 import cn.campuslink.app.ui.theme.Tok
+import cn.campuslink.app.ui.theme.pressableClick
 import cn.campuslink.app.ui.theme.AppCollapsingHeader
 
 /**
@@ -829,10 +830,12 @@ private fun GroupHeader(label: String, count: Int) {
 }
 
 /**
- * 一条待办。
+ * 一条待办（v2 · 轻量列表行）。
  *
- * 勾选框做成 44dp 的可点区域 —— 这是**最高频的动作**，
- * 而它视觉上只是个小圆圈，很容易点不中。
+ * 之前是 16dp 内边距的大白卡片 + 粗描边，一条占 90dp+，列表看着肥大。
+ * 现在改成紧凑的列表行：白底圆角（14dp）+ 极细描边，单行高度约 64dp；
+ * 勾选框 44dp 热区保持不变（最高频动作）；左侧用 3dp 优先级色条区分紧急/重要；
+ * 删除改为右滑而不是每行挂一个 X，视觉更干净。
  */
 @Composable
 private fun TodoRow(
@@ -847,14 +850,31 @@ private fun TodoRow(
         else -> null
     }
 
-    AppCard(Modifier.fillMaxWidth()) {
+    Surface(
+        shape = Tok.Radii.mdShape,
+        color = AppColor.surface(),
+        border = androidx.compose.foundation.BorderStroke(0.75.dp, AppColor.separator().copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth().pressableClick(onClick = onClick, pressedScale = 0.995f),
+    ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(end = Tok.Space.md),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 勾选
+            // 优先级色条（仅未完成且设置了优先级时显示）
+            if (accent != null && !todo.done) {
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .height(34.dp)
+                        .background(accent, RoundedCornerShape(999.dp))
+                        .padding(start = 0.dp),
+                )
+                Spacer(Modifier.width(Tok.Space.xs))
+            } else {
+                Spacer(Modifier.width(Tok.Space.xs))
+            }
+
+            // 勾选：44dp 热区
             Box(
                 Modifier
                     .size(Tok.Size.touch)
@@ -863,7 +883,7 @@ private fun TodoRow(
             ) {
                 Box(
                     Modifier
-                        .size(20.dp)
+                        .size(19.dp)
                         .clip(CircleShape)
                         .border(
                             width = if (todo.done) 0.dp else 1.5.dp,
@@ -871,11 +891,7 @@ private fun TodoRow(
                             shape = CircleShape,
                         )
                         .background(
-                            if (todo.done) {
-                                AppColor.accent()
-                            } else {
-                                androidx.compose.ui.graphics.Color.Transparent
-                            },
+                            if (todo.done) AppColor.accent() else androidx.compose.ui.graphics.Color.Transparent,
                             CircleShape,
                         ),
                     contentAlignment = Alignment.Center,
@@ -885,7 +901,7 @@ private fun TodoRow(
                             Icons.Rounded.Check,
                             contentDescription = "已完成",
                             tint = AppColor.onAccent(),
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
@@ -894,37 +910,19 @@ private fun TodoRow(
             Column(
                 Modifier
                     .weight(1f)
-                    .clickable(onClick = onClick)
-                    .padding(vertical = Tok.Space.md),
+                    .padding(vertical = Tok.Space.sm),
             ) {
                 Text(
                     todo.title,
                     style = Tok.TypeScale.callout,
-                    fontWeight = if (todo.priority > 0 && !todo.done) {
-                        FontWeight.SemiBold
-                    } else {
-                        FontWeight.Normal
-                    },
+                    fontWeight = if (todo.priority > 0 && !todo.done) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (todo.done) AppText.tertiary() else AppText.primary(),
                     textDecoration = if (todo.done) TextDecoration.LineThrough else null,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 课程名单独成行、**不设 maxLines**：课名必须完整显示，
-                // 混进 meta 里会被 maxLines=1 截断成"毛泽东思想和中国特色…"。
-                todo.courseName?.takeIf { it.isNotBlank() }?.let { course ->
-                    Spacer(Modifier.height(Tok.Space.xxs))
-                    Text(
-                        course,
-                        style = Tok.TypeScale.caption,
-                        color = AppText.secondary(),
-                    )
-                }
                 val meta = buildList {
-                    // 日期也要显示。
-                    // "今天/明天"两组的组标题已经说明了是哪天，不用重复；
-                    // 但"本周/以后/已过期"里如果只显示 "03:00"，
-                    // 用户根本不知道是哪天的三点 —— 刚才实测就是这样。
+                    todo.courseName?.takeIf { it.isNotBlank() }?.let { add(it) }
                     todo.dueDate?.let { d ->
                         val date = runCatching { LocalDate.parse(d) }.getOrNull()
                         val today = LocalDate.now()
@@ -933,16 +931,14 @@ private fun TodoRow(
                         }
                     }
                     todo.dueTime?.let { add(it) }
-                    todo.remindMinutes?.let { add("提前 $it 分钟提醒") }
-                    todo.detail?.takeIf { it.isNotBlank() }?.let { add(it) }
                 }
                 if (meta.isNotEmpty()) {
-                    Spacer(Modifier.height(Tok.Space.xxs))
+                    Spacer(Modifier.height(1.dp))
                     Text(
                         meta.joinToString(" · "),
                         style = Tok.TypeScale.caption,
                         color = AppText.tertiary(),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -955,14 +951,7 @@ private fun TodoRow(
                         .background(accent, CircleShape),
                 )
             }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = "删除「${todo.title}」",
-                    modifier = Modifier.size(Tok.Space.lg),
-                    tint = AppText.tertiary(),
-                )
-            }
+            Spacer(Modifier.width(Tok.Space.xs))
         }
     }
 }

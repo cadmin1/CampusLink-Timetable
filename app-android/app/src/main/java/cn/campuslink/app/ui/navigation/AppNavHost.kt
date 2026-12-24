@@ -1,13 +1,17 @@
 package cn.campuslink.app.ui.navigation
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -26,19 +30,22 @@ import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.campuslink.app.R
 import cn.campuslink.app.ui.theme.AppColor
 import cn.campuslink.app.ui.theme.AppText
+import cn.campuslink.app.ui.theme.LocalReduceMotion
+import cn.campuslink.app.ui.theme.Motion
 import cn.campuslink.app.ui.theme.Tok
 
 /**
@@ -119,14 +126,15 @@ private enum class TabItem(
 }
 
 /**
- * 底部导航（v7 · 轻量贴底导航）。
+ * 底部导航（v8 · 内嵌书签导航）。
  *
- * 上一版「悬浮白底胶囊 + 内层再套一个白色选中滑块」在真机上像两个白色盒子叠在一起。
- * 这一版去掉那层白色模块：整条导航直接贴在页面底色上，顶部一条 1dp 细分隔线；
- * 选中项不再铺满白底，而是：
- * - 图标置于 64×30dp 的主色浅底胶囊中 + 文字变主色加粗（安静、干净、没有嵌套）；
- * - 每项整列可点（热区高度 64dp ≥ 48dp），带 `Role.Tab` + `selected` 语义；
- * - 待办 Tab 图标右上角保留未完成圆点。
+ * 书签样式回来，但这次内嵌在导航栏里、不向上探出 —— 不会压到内容：
+ * - 整条 72dp 高，白底 + 顶部细分隔线，四个 Tab 等宽；
+ * - 选中的 Tab 是一枚主色实底的「书签」（48×40dp 圆角 14dp 的方块 + 白色图标/文字），
+ *   从底部向上滑动的弹簧动画（`indicatorFraction`），一眼可辨当前页；
+ * - 书签上沿带一个 10×3dp 的浅主色小把手，像书签夹在页面上，但不越出导航栏边界；
+ * - 待办 Tab 图标右上角保留未完成圆点；
+ * - 每项整列可点（72dp ≥ 48dp），带 `Role.Tab` + `selected` 语义。
  */
 @Composable
 fun AppBottomBar(
@@ -135,8 +143,15 @@ fun AppBottomBar(
     hasTodoDot: Boolean = false,
 ) {
     val items = TabItem.entries
+    val selectedIndex = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val reduceMotion = LocalReduceMotion.current
     val accent = AppColor.accent()
-    val pillShape = RoundedCornerShape(999.dp)
+    val cardShape = RoundedCornerShape(14.dp)
+    val indicatorFraction by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = if (reduceMotion) tween(0) else Motion.gentle(),
+        label = "bookmarkSlide",
+    )
 
     Column(
         Modifier
@@ -144,71 +159,94 @@ fun AppBottomBar(
             .background(AppColor.raised())
             .navigationBarsPadding(),
     ) {
-        // 顶部细分隔线（取代悬浮阴影，避免「白盒子叠白盒子」）
+        // 顶部细分隔线，把导航和内容分开
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(Tok.Size.hairline)
                 .background(AppColor.separator().copy(alpha = 0.8f)),
         )
-        Row(
+        BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = Tok.Space.xs)
+                .height(66.dp)
+                .padding(horizontal = 8.dp)
                 .selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items.forEach { item ->
-                val selected = currentRoute == item.route
-                val fg = if (selected) accent else AppText.secondary()
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(Tok.Radii.mdShape)
-                        .selectable(
-                            selected = selected,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelect(item.route) },
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
+            val itemWidth = maxWidth / items.size
+            // 书签把手：贴在选中块上沿之外 2dp，像夹在页面上的小标签（仍在导航栏内）
+            Box(
+                Modifier
+                    .offset(x = itemWidth * indicatorFraction + itemWidth / 2 - 8.dp)
+                    .width(16.dp)
+                    .height(3.dp)
+                    .background(accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp)),
+            )
+            // 选中书签：跟随 indicatorFraction 横滑
+            Box(
+                Modifier
+                    .offset(x = itemWidth * indicatorFraction)
+                    .width(itemWidth)
+                    .fillMaxHeight()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = cardShape,
+                        ambientColor = accent.copy(alpha = 0.28f),
+                        spotColor = accent.copy(alpha = 0.35f),
+                    )
+                    .background(accent, cardShape),
+            )
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    val selected = currentRoute == item.route
+                    val fg = if (selected) AppColor.onAccent() else AppText.secondary()
+                    Column(
                         Modifier
-                            .width(64.dp)
-                            .height(30.dp)
-                            .background(if (selected) accent.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent, pillShape),
-                        contentAlignment = Alignment.Center,
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(cardShape)
+                            .selectable(
+                                selected = selected,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onSelect(item.route) },
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
                             Icon(
                                 item.icon,
                                 contentDescription = null,
                                 tint = fg,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(21.dp),
                             )
                             if (item == TabItem.TODOS && hasTodoDot) {
                                 Box(
                                     Modifier
                                         .offset(x = 2.dp, y = (-1).dp)
                                         .size(7.dp)
-                                        .background(AppColor.warning(), RoundedCornerShape(999.dp)),
+                                        .background(
+                                            if (selected) AppColor.onAccent() else AppColor.warning(),
+                                            RoundedCornerShape(999.dp),
+                                        ),
                                 )
                             }
                         }
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            stringResource(item.labelRes),
+                            style = Tok.TypeScale.micro,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = fg,
+                            maxLines = 1,
+                        )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        stringResource(item.labelRes),
-                        style = Tok.TypeScale.micro.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = fg,
-                        maxLines = 1,
-                    )
                 }
             }
         }
