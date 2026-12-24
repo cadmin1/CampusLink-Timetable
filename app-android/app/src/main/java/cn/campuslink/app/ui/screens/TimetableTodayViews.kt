@@ -242,8 +242,25 @@ internal fun TodayView(
                         }
                     }
                 } else {
-                    items(blocks, key = { it.entry.entryId + "-" + it.periodStart }) { b ->
-                        TodayCard(b, schedule = schedule, onOpen = { onOpen(b) })
+                    val groups = listOf(
+                        "上午" to blocks.filter { it.periodStart <= 4 },
+                        "下午" to blocks.filter { it.periodStart in 5..8 },
+                        "晚上" to blocks.filter { it.periodStart >= 9 },
+                    ).filter { it.second.isNotEmpty() }
+                    groups.forEach { (title, list) ->
+                        item(key = "grp-$title") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(title, style = Tok.TypeScale.micro.copy(fontWeight = FontWeight.SemiBold), color = AppText.tertiary())
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.weight(1f).height(1.dp).background(AppColor.separator().copy(alpha = 0.4f)))
+                            }
+                        }
+                        items(list, key = { it.entry.entryId + "-" + it.periodStart }) { b ->
+                            TodayCard(b, schedule = schedule, onOpen = { onOpen(b) })
+                        }
                     }
                 }
 
@@ -592,132 +609,75 @@ internal fun NextClassBar(
         else -> null
     }
 
-    // 首屏唯一焦点：打开 App 最想知道的就是"接下来上什么、还有多久"。
-    // 第一版把它做成了两行小字，和周围的胶囊一个量级；
-    // 现在给它卡片的体量、更大的课名、明确的倒计时。
-    Column(
+    // 轻量「下节课」信息条：左侧色条 + 标签/课名/时间地点 + 右侧倒计时，整体高度约 60dp
+    val dark = isSystemInDarkTheme()
+    val fg = CoursePalette.text(accent, AppColor.surface(), dark)
+    Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Tok.Space.page, vertical = Tok.Space.xs)
-            .clip(Tok.Radii.lgShape)
-            .background(CoursePalette.background(accent, isSystemInDarkTheme()))
+            .clip(RoundedCornerShape(16.dp))
+            .background(CoursePalette.background(accent, dark))
             .pressableClick(
                 onClick = {
-                    entries.firstOrNull { it.entryId == next.entryId }
-                        ?.let(onClick)
+                    entries.firstOrNull { it.entryId == next.entryId }?.let(onClick)
                 },
                 pressedScale = 0.99f,
             )
-            .padding(horizontal = Tok.Space.card, vertical = Tok.Space.md),
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .padding(vertical = 10.dp)
+                .background(accent, RoundedCornerShape(2.dp)),
+        )
+        Column(Modifier.weight(1f).padding(horizontal = Tok.Space.md, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = Tok.TypeScale.micro,
+                    color = fg,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    next.courseName,
+                    style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            Spacer(Modifier.height(1.dp))
             Text(
-                label,
-                style = Tok.TypeScale.micro,
-                color = CoursePalette.text(
-                    accent,
-                    AppColor.surface(),
-                    isSystemInDarkTheme(),
-                ),
-                fontWeight = FontWeight.SemiBold,
+                buildString {
+                    if (next.startTime != null && next.endTime != null) {
+                        append(next.startTime).append("–").append(next.endTime)
+                    } else {
+                        append("第 ").append(next.periodStart)
+                        if (next.periodEnd > next.periodStart) append("-").append(next.periodEnd)
+                        append(" 节")
+                    }
+                    next.classroom?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                },
+                style = Tok.TypeScale.caption,
+                color = AppText.secondary(),
                 maxLines = 1,
             )
-            Spacer(Modifier.weight(1f))
-            right?.let {
-                // 倒计时数字变化时做一次轻微的上下滑动 + 淡入淡出。
-                //
-                // 倒计时 30 秒才变一次，如果只是"字突然换了"，用户会觉得
-                // 屏幕闪了一下；有了这 180ms 的过渡，变化是"滚进来的"，
-                // 更容易被注意到，也不会打断阅读。
-                AnimatedContent(
-                    targetState = it,
-                    transitionSpec = {
-                        (slideInVertically(
-                            animationSpec = tween(Motion.fast, easing = Motion.enter),
-                            initialOffsetY = { -it / 2 },
-                        ) + fadeIn(tween(Motion.fast))) togetherWith
-                            (slideOutVertically(
-                                animationSpec = tween(Motion.fast, easing = Motion.exit),
-                                targetOffsetY = { it / 2 },
-                            ) + fadeOut(tween(Motion.fast)))
-                    },
-                    label = "countdown",
-                ) { text ->
-                    Text(
-                        text,
-                        style = Tok.TypeScale.caption,
-                        color = AppText.secondary(),
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
-
-        Spacer(Modifier.height(Tok.Space.xxs))
-        Text(
-            next.courseName,
-            // 19sp：22sp 的体量在首屏显得头重脚轻，但也不能掉到正文大小 ——
-            // 它仍然是"打开 App 第一眼要看的东西"
-            style = Tok.TypeScale.headline.copy(fontSize = 19.sp, lineHeight = 25.sp),
-            color = CoursePalette.text(
-                accent,
-                AppColor.surface(),
-                isSystemInDarkTheme(),
-            ),
-        )
-
-        Spacer(Modifier.height(Tok.Space.xxs))
-        Text(
-            buildString {
-                // 有作息表就给准确时刻；没有就退回节次 —— 没有时间不等于没有课
-                if (next.startTime != null && next.endTime != null) {
-                    append(next.startTime).append("–").append(next.endTime)
-                } else {
-                    append("第 ").append(next.periodStart)
-                    if (next.periodEnd > next.periodStart) {
-                        append("-").append(next.periodEnd)
-                    }
-                    append(" 节")
-                }
-                next.classroom?.takeIf { it.isNotBlank() }?.let {
-                    append(" · ").append(it)
-                }
-            },
-            style = Tok.TypeScale.caption,
-            color = AppText.secondary(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        // 正在上课时画一条进度条。
-        //
-        // 常驻通知里也有一条，但那要下拉通知栏才看得见 ——
-        // 这张卡片是打开 App 第一眼看到的地方，"这节课上了一半"
-        // 比"还剩 26 分钟"更直观：一眼就知道该不该收拾东西。
-        if (next.inClass) {
-            val startMin = minutesOfDay(next.startTime)
-            val endMin = minutesOfDay(next.endTime)
-            val total = if (startMin != null && endMin != null) endMin - startMin else null
-            if (total != null && total > 0 && next.minutesLeft != null) {
-                Spacer(Modifier.height(Tok.Space.xs))
-                val target = ((total - next.minutesLeft).toFloat() / total).coerceIn(0f, 1f)
-                val animated by animateFloatAsState(
-                    targetValue = target,
-                    animationSpec = Motion.enterTween(),
-                    label = "classProgress",
-                )
-                LinearProgressIndicator(
-                    progress = { animated },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(Tok.Space.xs)
-                        .clip(Tok.Radii.pillShape),
-                    color = accent,
-                    trackColor = accent.copy(alpha = 0.18f),
-                    strokeCap = StrokeCap.Round,
-                )
-            }
+        right?.let {
+            Text(
+                it,
+                style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium),
+                color = AppText.secondary(),
+                maxLines = 1,
+                modifier = Modifier.padding(end = Tok.Space.md),
+            )
         }
     }
 }

@@ -995,3 +995,6 @@ internal fun Tag(text: String, color: Color) {
         Text(text, style = Tok.TypeScale.micro, color = color)
     }
 }
+
+/** 兼容旧名：与 minutesOfDay 相同（`8:25` → 505） */
+internal fun minuteOfDay(hm: String?): Int? = minutesOfDay(hm)
