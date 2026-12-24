@@ -380,8 +380,8 @@ fun AppField(
                         .padding(
                             start = if (leading != null) Tok.Space.md else Tok.Space.lg,
                             end = if (trailing != null) Tok.Space.xs else Tok.Space.lg,
-                            top = Tok.Space.md,
-                            bottom = Tok.Space.md,
+                            top = if (singleLine) 0.dp else Tok.Space.md,
+                            bottom = if (singleLine) 0.dp else Tok.Space.md,
                         ),
                     verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),

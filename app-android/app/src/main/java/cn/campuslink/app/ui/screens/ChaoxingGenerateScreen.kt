@@ -167,28 +167,30 @@ fun ChaoxingGenerateScreen(
             if (candidates.isEmpty()) {
                 Column(
                     Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .padding(horizontal = Tok.Space.page)
                         .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Spacer(Modifier.height(Tok.Space.xl))
                     Box(
                         Modifier
-                            .size(76.dp)
+                            .size(72.dp)
                             .background(AppColor.accentSubtle(), Tok.Radii.lgShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = AppColor.accent(), modifier = Modifier.size(38.dp))
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = AppColor.accent(), modifier = Modifier.size(34.dp))
                     }
                     Spacer(Modifier.height(Tok.Space.lg))
-                    Text("还没有可生成的作业/考试", style = Tok.TypeScale.title, color = AppText.primary())
-                    Spacer(Modifier.height(Tok.Space.xs))
+                    Text("还没有可生成的作业 / 考试", style = Tok.TypeScale.title.copy(fontSize = 18.sp), color = AppText.primary())
+                    Spacer(Modifier.height(Tok.Space.sm))
                     Text(
-                        "学习通未登录或缓存为空。请先在「待办」页登录并刷新学习通作业列表，再回来一键生成。",
-                        style = Tok.TypeScale.body,
+                        "学习通尚未登录或作业缓存为空。\n请先在「待办」页登录并刷新学习通作业列表，再回来一键生成。",
+                        style = Tok.TypeScale.callout,
                         color = AppText.secondary(),
-                        modifier = Modifier.padding(horizontal = Tok.Space.md),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 22.sp,
                     )
                     Spacer(Modifier.height(Tok.Space.xl))
                     AppButton(
@@ -323,33 +325,35 @@ fun ChaoxingGenerateScreen(
             }
         }
 
-        // 底部固定操作栏（固定钉在导航栏上方，绝不随课程多少被推走）
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = AppColor.raised(),
-            shadowElevation = 8.dp,
-        ) {
-            Column(
-                Modifier
-                    .navigationBarsPadding()
-                    .padding(horizontal = Tok.Space.page, vertical = Tok.Space.md),
+        // 底部固定操作栏（固定钉在屏幕底部；仅在已有候选任务或正在生成时出现，空态不显示多余的禁用条）
+        if (candidates.isNotEmpty() || gen.running) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = AppColor.raised(),
+                shadowElevation = 8.dp,
             ) {
-                if (gen.running) {
-                    AppButton(
-                        text = "取消生成（已完成项保留）",
-                        onClick = vm::cancelGenerate,
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = AppButtonKind.Danger,
-                    )
-                } else {
-                    AppButton(
-                        text = if (selectedTasks.isEmpty()) "请先选择作业或考试"
-                        else if (selectedTasks.size == 1) "生成题库（已选 1 项）"
-                        else "批量生成题库（已选 ${selectedTasks.size} 项）",
-                        onClick = vm::startGenerate,
-                        enabled = selectedTasks.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = Tok.Space.page, vertical = Tok.Space.md),
+                ) {
+                    if (gen.running) {
+                        AppButton(
+                            text = "取消生成（已完成项保留）",
+                            onClick = vm::cancelGenerate,
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = AppButtonKind.Danger,
+                        )
+                    } else {
+                        AppButton(
+                            text = if (selectedTasks.isEmpty()) "请先选择作业或考试"
+                            else if (selectedTasks.size == 1) "生成题库（已选 1 项）"
+                            else "批量生成题库（已选 ${selectedTasks.size} 项）",
+                            onClick = vm::startGenerate,
+                            enabled = selectedTasks.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
