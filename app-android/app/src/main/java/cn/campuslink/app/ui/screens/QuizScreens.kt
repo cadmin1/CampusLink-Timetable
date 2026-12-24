@@ -812,21 +812,48 @@ private fun BankCardV3(
                     }
                 }
 
-                Spacer(Modifier.height(Tok.Space.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-                    AppButton(
+                Spacer(Modifier.height(Tok.Space.sm))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompactCardButton(
                         text = if (progress.isNullOrBlank()) "开始刷题" else "继续答题",
                         onClick = onStart,
-                        modifier = Modifier.weight(1f),
+                        primary = true,
                     )
-                    AppButton(
+                    CompactCardButton(
                         text = "学习模式",
                         onClick = onStudy,
-                        modifier = Modifier.weight(1f),
-                        kind = AppButtonKind.Secondary,
+                        primary = false,
                     )
                 }
             }
+        }
+    }
+}
+
+
+/**
+ * 卡片内紧凑按钮（40dp 高、14sp、12dp 圆角），避免「开始刷题」在卡片里过大笨重。
+ */
+@Composable
+private fun CompactCardButton(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean,
+) {
+    val bg = if (primary) AppColor.accent() else AppColor.accentSubtle()
+    val fg = if (primary) AppColor.onAccent() else AppColor.accent()
+    Surface(shape = RoundedCornerShape(12.dp), color = bg) {
+        Box(
+            Modifier
+                .heightIn(min = 40.dp)
+                .pressableClick(onClick = onClick, pressedScale = 0.97f)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text, style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = fg, maxLines = 1)
         }
     }
 }
@@ -1378,14 +1405,23 @@ fun QuizStudyScreen(
                 verticalArrangement = Arrangement.spacedBy(Tok.Space.xs),
             ) {
                 filters.forEach { (type, label) ->
-                    AppChip(
+                    FilterPill(
                         text = label,
                         selected = state.studyTypeFilter == type,
                         onClick = { vm.setStudyTypeFilter(type) },
                     )
                 }
                 if (state.studyQuery.isNotEmpty() || state.studyTypeFilter.isNotEmpty()) {
-                    AppChip(text = "清除筛选", color = AppColor.danger(), onClick = vm::clearStudyFilters)
+                    Box(
+                        Modifier
+                            .heightIn(min = 34.dp)
+                            .background(AppColor.danger().copy(alpha = 0.10f), Tok.Radii.mdShape)
+                            .pressableClick(onClick = vm::clearStudyFilters)
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("清除筛选", style = Tok.TypeScale.caption, color = AppColor.danger(), maxLines = 1)
+                    }
                 }
             }
             Spacer(Modifier.height(Tok.Space.md))
@@ -1487,34 +1523,22 @@ fun QuizBankDetailScreen(
             ),
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-                    AppButton(
-                        "顺序练习",
-                        onClick = { onStartPractice(QuizSession.MODE_SEQUENTIAL) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppButton(
-                        "随机练习",
-                        onClick = { onStartPractice(QuizSession.MODE_RANDOM) },
-                        kind = AppButtonKind.Secondary,
-                        modifier = Modifier.weight(1f),
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompactCardButton("顺序练习", onClick = { onStartPractice(QuizSession.MODE_SEQUENTIAL) }, primary = true)
+                    CompactCardButton("随机练习", onClick = { onStartPractice(QuizSession.MODE_RANDOM) }, primary = false)
+                    Spacer(Modifier.weight(1f))
+                    AppIconButton(Icons.Rounded.Edit, "手动加题", onClick = { onEditQuestion("") })
                 }
                 Spacer(Modifier.height(Tok.Space.sm))
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-                    AppButton(
-                        "导入题目",
-                        onClick = onOpenImport,
-                        kind = AppButtonKind.Secondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppButton(
-                        "学习模式",
-                        onClick = onStartStudy,
-                        kind = AppButtonKind.Secondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppButton("手动加题", onClick = { onEditQuestion("") }, modifier = Modifier.weight(1f))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppButton("导入题目", onClick = onOpenImport, kind = AppButtonKind.Text)
+                    AppButton("学习模式", onClick = onStartStudy, kind = AppButtonKind.Text)
                 }
                 Spacer(Modifier.height(Tok.Space.md))
                 Text("题目列表（${list.size}）", style = Tok.TypeScale.headline, color = AppText.primary())
