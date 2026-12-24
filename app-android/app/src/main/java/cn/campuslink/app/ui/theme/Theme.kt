@@ -11,11 +11,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val CampusBlue = Color(0xFF2C6BED)
-private val CampusBlueDark = Color(0xFF9DBDFF)
-private val CampusTeal = Color(0xFF00796B)
-private val CampusTealDark = Color(0xFF6FD8C8)
-private val WarnAmber = Color(0xFFB26A00)
+// 色彩心理学 · 雾蓝靛蓝（专注、理性、可信赖）60-30-10 配比
+private val CampusBlue = Color(0xFF3157D5)
+private val CampusBlueDark = Color(0xFF9BB8FF)
+private val CampusTeal = Color(0xFF0F766E)
+private val CampusTealDark = Color(0xFF5EEAD4)
+private val WarnAmber = Color(0xFFB45309)
 
 /**
  * 浅色主题。
@@ -34,30 +35,27 @@ private val WarnAmber = Color(0xFFB26A00)
 internal val LightColors = lightColorScheme(
     primary = CampusBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE6FF),
-    onPrimaryContainer = Color(0xFF0A2E6E),
+    primaryContainer = Color(0xFFE4EBFF),
+    onPrimaryContainer = Color(0xFF122A75),
     secondary = CampusTeal,
     onSecondary = Color.White,
-    // 导航栏选中指示器用它 —— 之前没定义，所以选中态是 Material 默认的淡紫。
-    // 这个值要比 primaryContainer 更灰一点，避免和选中态的主色胶囊打架。
-    secondaryContainer = Color(0xFFDCE4F5),
-    onSecondaryContainer = Color(0xFF17274A),
+    secondaryContainer = Color(0xFFD6F2EE),
+    onSecondaryContainer = Color(0xFF0A3B36),
     tertiary = WarnAmber,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFE9C7),
-    onTertiaryContainer = Color(0xFF4A2B00),
-    background = Color(0xFFF7F8FA),
-    onBackground = Color(0xFF1A1C1E),
+    tertiaryContainer = Color(0xFFFFEDD5),
+    onTertiaryContainer = Color(0xFF4A2506),
+    background = Color(0xFFF4F6FB),
+    onBackground = Color(0xFF162033),
     surface = Color.White,
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFE7E9EE),
-    onSurfaceVariant = Color(0xFF44474E),
-    // Card 的默认底色（filled card 取 surfaceContainerHighest）
+    onSurface = Color(0xFF162033),
+    surfaceVariant = Color(0xFFECEFF6),
+    onSurfaceVariant = Color(0xFF424E64),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF7F8FA),
-    surfaceContainer = Color(0xFFF1F3F7),
-    surfaceContainerHigh = Color(0xFFEBEEF4),
-    surfaceContainerHighest = Color(0xFFF2F4F8),
+    surfaceContainerLow = Color(0xFFF8F9FD),
+    surfaceContainer = Color(0xFFF1F3FA),
+    surfaceContainerHigh = Color(0xFFE9ECF6),
+    surfaceContainerHighest = Color(0xFFF4F6FC),
     // 抬高表面的色调叠加：留空会叠一层默认紫
     surfaceTint = CampusBlue,
     outline = Color(0xFF74777F),
@@ -85,17 +83,17 @@ internal val DarkColors = darkColorScheme(
     onTertiary = Color(0xFF4A2B00),
     tertiaryContainer = Color(0xFF5C3A00),
     onTertiaryContainer = Color(0xFFFFE9C7),
-    background = Color(0xFF121316),
-    onBackground = Color(0xFFE3E2E6),
-    surface = Color(0xFF1B1D21),
-    onSurface = Color(0xFFE3E2E6),
-    surfaceVariant = Color(0xFF43474E),
-    onSurfaceVariant = Color(0xFFC3C6CF),
-    surfaceContainerLowest = Color(0xFF0E0F12),
-    surfaceContainerLow = Color(0xFF181A1E),
-    surfaceContainer = Color(0xFF1D1F24),
-    surfaceContainerHigh = Color(0xFF272A2F),
-    surfaceContainerHighest = Color(0xFF22252A),
+    background = Color(0xFF0E1220),
+    onBackground = Color(0xFFE8ECF5),
+    surface = Color(0xFF171C2E),
+    onSurface = Color(0xFFE8ECF5),
+    surfaceVariant = Color(0xFF252C42),
+    onSurfaceVariant = Color(0xFFBEC8DC),
+    surfaceContainerLowest = Color(0xFF0A0E1A),
+    surfaceContainerLow = Color(0xFF141929),
+    surfaceContainer = Color(0xFF1A2033),
+    surfaceContainerHigh = Color(0xFF20273D),
+    surfaceContainerHighest = Color(0xFF1E253A),
     surfaceTint = CampusBlueDark,
     outline = Color(0xFF8E9099),
     outlineVariant = Color(0xFF43474E),

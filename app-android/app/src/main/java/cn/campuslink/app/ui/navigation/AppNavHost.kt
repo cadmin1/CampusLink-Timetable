@@ -2,6 +2,7 @@ package cn.campuslink.app.ui.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -120,15 +121,16 @@ fun AppBottomBar(
     currentRoute: String?,
     onSelect: (String) -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(AppColor.page())
-            .navigationBarsPadding()
-            .height(60.dp)
-            .padding(horizontal = Tok.Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Column(Modifier.fillMaxWidth().background(AppColor.raised())) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(AppColor.separator().copy(alpha = 0.45f)))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(62.dp)
+                .padding(horizontal = Tok.Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         TabItem.entries.forEach { item ->
             val selected = currentRoute == item.route
             Box(
@@ -165,6 +167,7 @@ fun AppBottomBar(
                     )
                 }
             }
+        }
         }
     }
 }

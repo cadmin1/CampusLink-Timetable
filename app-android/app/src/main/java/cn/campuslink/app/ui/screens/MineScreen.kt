@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +70,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.foundation.BorderStroke
 import cn.campuslink.app.ui.theme.AppSectionTitle
 import cn.campuslink.app.ui.theme.AppDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.OfflineBolt
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import cn.campuslink.app.ui.theme.PsyIconBadge
 import cn.campuslink.app.ui.theme.AppCollapsingHeader
 import cn.campuslink.app.ui.theme.AppColor
 import cn.campuslink.app.ui.theme.pressableClick
@@ -105,98 +114,127 @@ fun MineScreen(
     var scheduleEditorOpen by remember { mutableStateOf(false) }
     var editingSchedule by remember { mutableStateOf<PeriodSchedule?>(null) }
 
-    Column(modifier.fillMaxSize()) {
-        // 大标题固定在顶部，随滚动收缩成一条紧凑标题栏 ——
-        // 内容滚到第三屏时，用户仍然知道自己在这一页。
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(AppColor.page()),
+    ) {
         val scroll = rememberScrollState()
         AppCollapsingHeader(
             title = "我的",
             subtitle = when {
-                state.role == UserRole.GUEST -> "未登录 · 本地使用"
+                state.role == UserRole.GUEST -> "离线可用 · 数据在本机"
                 else -> accountDisplayName(state.account) ?: "已登录"
             },
             collapseFraction = (scroll.value / 140f).coerceIn(0f, 1f),
+            actions = {
+                if (!state.offlineManual && !state.busy && state.role != UserRole.GUEST) {
+                    AppButton(text = "同步", onClick = { vm.syncNow() }, kind = AppButtonKind.Text)
+                }
+            },
         )
 
-        // ## 为什么从"卡片堆叠"改成"分组列表"
-        //
-        // 第一版是 6 张独立卡片一列往下排：身份、提醒、作息、授权、离线、同步。
-        // 每张卡都有自己的圆角、自己的间距、自己的标题字号 —— 六张卡放在一起
-        // 没有"组"的概念，用户看到的是一串彼此无关的方块。
-        //
-        // 现在按**用途分组**：学习 / 数据。
-        // 组内是一行行列表项（分隔线分隔），组与组之间用留白隔开 ——
-        // 层级靠"组"建立，而不是靠给每张卡描边。
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(scroll)
+                .padding(horizontal = Tok.Space.page)
                 .padding(bottom = Tok.Space.xxl),
         ) {
-            // 身份块单独占一块（它不是一个"设置项"，而是这个页面的主体）
-            Column(Modifier.padding(horizontal = Tok.Space.page)) {
-                IdentityCard(vm, state, onOpenAccount = onOpenAccount)
-            }
+            // ---------- 身份 Hero 卡 ----------
+            HeroIdentityCard(vm, state, onOpenAccount = onOpenAccount)
 
-            SettingsGroup("学习") {
-                SettingsRow(
-                    title = "上课时间",
-                    value = state.schedule?.let { "${it.name} · ${it.periods.size} 节" } ?: "未设置",
-                    onClick = { scheduleDialogOpen = true },
+            Spacer(Modifier.height(Tok.Space.lg))
+
+            // ---------- 快捷状态双卡：同步状态 + 本地模式 ----------
+            Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.md)) {
+                QuickStatTile(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.CloudSync,
+                    tint = AppColor.accent(),
+                    title = if (state.role == UserRole.GUEST) "未登录" else "${state.entries.count { it.syncState != "SYNCED" }} 项待同步",
+                    subtitle = if (state.role == UserRole.GUEST) "登录后云端备份" else "共 ${state.entries.size} 门课程",
+                    onClick = { if (state.role == UserRole.GUEST) vm.openAuth(AuthScreenMode.LOGIN) else vm.syncNow() },
                 )
-                AppDivider(indentStart = 16)
-                SettingsRow(
-                    title = "上课提醒",
-                    value = when {
-                        state.schedule == null -> "需先设置上课时间"
-                        !state.reminderEnabled -> "未开启"
-                        else -> "已开启 · 提前 ${state.reminderMinutes} 分钟"
-                    },
+                QuickStatTile(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.NotificationsActive,
+                    tint = if (state.reminderEnabled) AppColor.success() else AppText.tertiary(),
+                    title = if (state.reminderEnabled) "提醒已开启" else "提醒未开启",
+                    subtitle = if (state.reminderEnabled) "提前 ${state.reminderMinutes} 分钟" else "点这里去开启",
                     onClick = onOpenReminder,
                 )
             }
 
-            SettingsGroup("数据") {
-                SwitchRow(
-                    title = "本地模式",
-                    description = "开启后完全停止联网，课表、导入、调课照常可用",
-                    checked = state.offlineManual,
-                    enabled = true,
-                    onCheckedChange = vm::setOfflineManual,
-                )
-                AppDivider(indentStart = 16)
-                SettingsRow(
-                    title = "课表同步",
-                    value = "共 ${state.entries.size} 门 · " +
-                        "${state.entries.count { it.syncState != "SYNCED" }} 门待同步",
-                    trailing = {
-                        Text(
-                            "立即同步",
-                            style = Tok.TypeScale.caption,
-                            color = if (!state.busy && !state.offlineManual) {
-                                AppColor.accent()
-                            } else {
-                                AppText.tertiary()
-                            },
-                            modifier = Modifier.pressableClick(
-                                onClick = { if (!state.busy && !state.offlineManual) vm.syncNow() },
-                                enabled = !state.busy && !state.offlineManual,
-                                pressedScale = 1f,
-                            ),
-                        )
-                    },
-                )
+            Spacer(Modifier.height(Tok.Space.xl))
+
+            // ---------- 设置分组 ----------
+            Text("学习设置", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppText.tertiary())
+            Spacer(Modifier.height(Tok.Space.sm))
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = Tok.Radii.lgShape,
+                color = AppColor.surface(),
+                border = BorderStroke(Tok.Size.hairline, AppColor.separator().copy(alpha = 0.4f)),
+            ) {
+                Column {
+                    IconSettingsRow(
+                        icon = Icons.Rounded.Schedule,
+                        tint = AppColor.accent(),
+                        title = "上课时间",
+                        subtitle = state.schedule?.let { "${it.name} · 共 ${it.periods.size} 节" } ?: "未设置作息方案",
+                        onClick = { scheduleDialogOpen = true },
+                    )
+                    Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(1.dp).background(AppColor.separator().copy(alpha = 0.35f)))
+                    IconSettingsRow(
+                        icon = Icons.Rounded.Notifications,
+                        tint = AppColor.success(),
+                        title = "上课与作业提醒",
+                        subtitle = when {
+                            state.schedule == null -> "需先设置上课时间"
+                            !state.reminderEnabled -> "当前关闭"
+                            else -> "已开启 · 提前 ${state.reminderMinutes} 分钟"
+                        },
+                        onClick = onOpenReminder,
+                    )
+                }
             }
 
+            Spacer(Modifier.height(Tok.Space.xl))
+
+            Text("数据与隐私", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppText.tertiary())
+            Spacer(Modifier.height(Tok.Space.sm))
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = Tok.Radii.lgShape,
+                color = AppColor.surface(),
+                border = BorderStroke(Tok.Size.hairline, AppColor.separator().copy(alpha = 0.4f)),
+            ) {
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(Tok.Space.lg),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PsyIconBadge(icon = Icons.Rounded.OfflineBolt, tint = AppColor.warning(), size = 40.dp)
+                        Spacer(Modifier.width(Tok.Space.md))
+                        Column(Modifier.weight(1f)) {
+                            Text("本地离线模式", style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
+                            Spacer(Modifier.height(Tok.Space.xxs))
+                            Text("开启后完全停止联网，课表与刷题照常使用", style = Tok.TypeScale.caption, color = AppText.secondary())
+                        }
+                        Switch(checked = state.offlineManual, onCheckedChange = vm::setOfflineManual)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(Tok.Space.md))
             Text(
-                "网络恢复后不会自动覆盖你的离线编辑；冲突条目会单独标记，由你决定保留哪一份。",
+                "冲突条目不会自动覆盖，会单独标记由你决定保留哪一份。",
                 style = Tok.TypeScale.caption,
                 color = AppText.tertiary(),
-                modifier = Modifier.padding(
-                    start = Tok.Space.page + Tok.Space.xs,
-                    end = Tok.Space.page + Tok.Space.xs,
-                    top = Tok.Space.md,
-                ),
+                modifier = Modifier.padding(horizontal = Tok.Space.xs),
             )
         }
     }
@@ -236,73 +274,139 @@ fun MineScreen(
     }
 }
 
-/**
- * 身份卡。
- *
- * 三类状态各有明确的下一步动作：
- *  - 游客 → 「登录 / 注册」
- *  - 已登录 → 整卡可点，push 到账号详情页（退出登录在那里）
- *
- * 显示的就是注册时填的用户名（账号 `@` 前的部分）——
- * 没有独立昵称，改不了也不需要改。
- *
- * 「退出登录」**不直接摆在这张卡上**：它是低频高危操作，和资料并列只会
- * 让人误触，还撑得卡片很满。收进二级页底部，前面有内容隔着，误触不了。
- *
- * 退出登录**不清空本地课表** —— 课表是用户自己的数据，与账号解绑无关。
- */
 @Composable
-private fun IdentityCard(vm: AppViewModel, state: UiState, onOpenAccount: () -> Unit) {
-    AppCard(
+private fun HeroIdentityCard(vm: AppViewModel, state: UiState, onOpenAccount: () -> Unit) {
+    val isGuest = state.role == UserRole.GUEST
+    val name = accountDisplayName(state.account)
+    Box(
         Modifier
             .fillMaxWidth()
-            .then(
-                if (state.role == UserRole.GUEST) Modifier
-                else Modifier.pressableClick(onClick = onOpenAccount, pressedScale = 0.98f),
-            ),
+            .clip(Tok.Radii.lgShape)
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(AppColor.accent(), AppColor.accent().copy(alpha = 0.78f)),
+                ),
+            )
+            .pressableClick(enabled = !isGuest, onClick = onOpenAccount, pressedScale = 0.98f)
+            .padding(Tok.Space.xl),
     ) {
-        // AppCard 内部已有 Tok.Space.card 内边距，这里不能再加一层，
-        // 否则内容会被挤成 32dp，与其它卡片不一致。
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(54.dp)
+                    .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.2f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    (name ?: "校").take(1).uppercase(),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColor.onAccent(),
+                )
+            }
+            Spacer(Modifier.width(Tok.Space.lg))
             Column(Modifier.weight(1f)) {
                 Text(
-                    accountDisplayName(state.account) ?: "未登录",
-                    style = Tok.TypeScale.headline,
+                    name ?: "未登录",
+                    style = Tok.TypeScale.title,
+                    color = AppColor.onAccent(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(Tok.Space.xs))
                 Text(
-                    if (state.role == UserRole.GUEST) {
-                        "课表、导入、提醒都能用，登录后可同步到云端"
-                    } else {
-                        "已登录 · 课表会同步到云端"
-                    },
+                    if (isGuest) "登录账号可跨设备同步课表与题库" else "账号已同步 · 点击管理账号",
                     style = Tok.TypeScale.caption,
-                    color = AppText.secondary(),
+                    color = AppColor.onAccent().copy(alpha = 0.88f),
                 )
+                if (isGuest) {
+                    Spacer(Modifier.height(Tok.Space.md))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                        Box(
+                            Modifier
+                                .heightIn(min = 36.dp)
+                                .background(androidx.compose.ui.graphics.Color.White, Tok.Radii.mdShape)
+                                .pressableClick(onClick = { vm.openAuth(AuthScreenMode.LOGIN) })
+                                .padding(horizontal = 18.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("登录", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Bold), color = AppColor.accent())
+                        }
+                        Box(
+                            Modifier
+                                .heightIn(min = 36.dp)
+                                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f), Tok.Radii.mdShape)
+                                .pressableClick(onClick = { vm.openAuth(AuthScreenMode.REGISTER) })
+                                .padding(horizontal = 18.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("注册", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Bold), color = AppColor.onAccent())
+                        }
+                    }
+                }
             }
-            if (state.role != UserRole.GUEST) {
-                Text(
-                    "›",
-                    style = Tok.TypeScale.headline,
-                    color = AppText.tertiary(),
-                )
+            if (!isGuest) {
+                Text("›", fontSize = 24.sp, color = AppColor.onAccent().copy(alpha = 0.8f))
             }
         }
+    }
+}
 
-        if (state.role == UserRole.GUEST) {
+@Composable
+private fun QuickStatTile(
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: androidx.compose.ui.graphics.Color,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)? = null,
+) {
+    Surface(
+        modifier = modifier.then(
+            if (onClick != null) Modifier.pressableClick(onClick = onClick, pressedScale = 0.98f) else Modifier,
+        ),
+        shape = Tok.Radii.lgShape,
+        color = AppColor.surface(),
+        border = BorderStroke(Tok.Size.hairline, AppColor.separator().copy(alpha = 0.4f)),
+    ) {
+        Column(Modifier.padding(Tok.Space.lg)) {
+            PsyIconBadge(icon = icon, tint = tint, size = 36.dp)
             Spacer(Modifier.height(Tok.Space.md))
-            Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
-                AppButton(
-                    text = "登录",
-                    onClick = { vm.openAuth(AuthScreenMode.LOGIN) },
-                )
-                AppButton(
-                    text = "注册",
-                    onClick = { vm.openAuth(AuthScreenMode.REGISTER) },
-                    kind = AppButtonKind.Secondary,
-                )
-            }
+            Text(title, style = Tok.TypeScale.headline.copy(fontSize = 15.sp), color = AppText.primary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(Tok.Space.xxs))
+            Text(subtitle, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun IconSettingsRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: androidx.compose.ui.graphics.Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressableClick(onClick = onClick, pressedScale = 1f)
+            .padding(Tok.Space.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PsyIconBadge(icon = icon, tint = tint, size = 40.dp)
+        Spacer(Modifier.width(Tok.Space.md))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Tok.TypeScale.body.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary())
+            Spacer(Modifier.height(Tok.Space.xxs))
+            Text(subtitle, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = AppText.tertiary(),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -325,8 +429,12 @@ fun AccountScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
     var confirmLogout by remember { mutableStateOf(false) }
     val displayName = accountDisplayName(state.account)
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(title = "账号", onBack = onBack)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(AppColor.page()),
+    ) {
+        AppTopBar(title = "账号详情", onBack = onBack)
 
         Column(
             Modifier
@@ -335,73 +443,41 @@ fun AccountScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 .padding(horizontal = Tok.Space.page)
                 .padding(bottom = Tok.Space.xl),
         ) {
-            // ---- 头部 ----
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Tok.Space.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            HeroIdentityCard(vm, state, onOpenAccount = {})
+
+            Spacer(Modifier.height(Tok.Space.xl))
+            Text("账号信息", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppText.tertiary())
+            Spacer(Modifier.height(Tok.Space.sm))
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = Tok.Radii.lgShape,
+                color = AppColor.surface(),
+                border = BorderStroke(Tok.Size.hairline, AppColor.separator().copy(alpha = 0.4f)),
             ) {
-                Box(
-                    Modifier
-                        .size(64.dp)
-                        .clip(Tok.Radii.xlShape)
-                        .background(AppColor.accentSubtle()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        (displayName ?: "账").take(1).uppercase(),
-                        style = Tok.TypeScale.title,
-                        color = AppColor.accent(),
+                Column {
+                    IconSettingsRow(
+                        icon = Icons.Rounded.CheckCircle,
+                        tint = AppColor.accent(),
+                        title = "用户名",
+                        subtitle = displayName ?: "—",
+                        onClick = {},
                     )
                 }
-                Spacer(Modifier.height(Tok.Space.md))
-                Text(
-                    displayName ?: "未登录",
-                    style = Tok.TypeScale.title,
-                    color = AppText.primary(),
-                )
-                Spacer(Modifier.height(Tok.Space.xxs))
-                Text(
-                    "已登录 · 课表会同步到云端",
-                    style = Tok.TypeScale.caption,
-                    color = AppText.tertiary(),
-                )
             }
-
-            // ---- 账号 ----
-            SettingsGroup("账号") {
-                SettingsRow(
-                    title = "登录账号",
-                    value = displayName ?: "—",
-                )
-            }
-            Text(
-                "登录账号由注册时填的用户名生成，不支持修改。" +
-                    "界面只显示用户名，注册时自动补全的邮箱域名不展示。",
-                style = Tok.TypeScale.caption,
-                color = AppText.tertiary(),
-                modifier = Modifier.padding(
-                    start = Tok.Space.xs,
-                    top = Tok.Space.sm,
-                ),
-            )
-
-            // ---- 退出登录（压到整页最底下）----
-            Spacer(Modifier.height(Tok.Space.xxl))
-            AppButton(
-                    text = "退出登录",
-                    onClick = { confirmLogout = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = AppButtonKind.Danger,
-                )
             Spacer(Modifier.height(Tok.Space.sm))
             Text(
-                "退出后课表仍保留在本机，重新登录即可继续同步。",
+                "用户名在注册时确定，不支持修改；退出登录不会清除本机已保存的课表与题库。",
                 style = Tok.TypeScale.caption,
                 color = AppText.tertiary(),
+                modifier = Modifier.padding(horizontal = Tok.Space.xs),
+            )
+
+            Spacer(Modifier.height(Tok.Space.xxxl))
+            AppButton(
+                text = "退出登录",
+                onClick = { confirmLogout = true },
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
+                kind = AppButtonKind.Danger,
             )
         }
     }

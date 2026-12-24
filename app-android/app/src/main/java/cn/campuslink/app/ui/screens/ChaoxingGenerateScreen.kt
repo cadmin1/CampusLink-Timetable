@@ -1,40 +1,59 @@
 package cn.campuslink.app.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.campuslink.app.data.local.ChaoxingTask
 import cn.campuslink.app.ui.QuizViewModel
@@ -42,27 +61,28 @@ import cn.campuslink.app.ui.theme.AppButton
 import cn.campuslink.app.ui.theme.AppButtonKind
 import cn.campuslink.app.ui.theme.AppCallout
 import cn.campuslink.app.ui.theme.AppCard
-import cn.campuslink.app.ui.theme.AppChip
 import cn.campuslink.app.ui.theme.AppColor
-import cn.campuslink.app.ui.theme.AppTopBar
+import cn.campuslink.app.ui.theme.AppField
+import cn.campuslink.app.ui.theme.AppIconButton
 import cn.campuslink.app.ui.theme.AppText
+import cn.campuslink.app.ui.theme.AppTopBar
 import cn.campuslink.app.ui.theme.CalloutKind
+import cn.campuslink.app.ui.theme.PsyIconBadge
 import cn.campuslink.app.ui.theme.Tok
 import cn.campuslink.app.ui.theme.pressableClick
 
 /**
- * 从学习通作业/考试自动生成题库。
+ * 从学习通作业/考试自动生成题库（v3 彻底重构）。
  *
- * 全程在本机完成：用本机保存的学习通登录态读取详情页、解析题目与答案，
- * 写入 Room 的本地题库（不依赖 App 账号或自有云端）。
- *
- * - 列表来自本机已缓存的作业/考试（待办页刷新学习通后就有），按课程分组展示，
- *   可按课程筛选、按课程整组勾选，避免几十门课的作业混成一长条；
- * - 抓取与写入过程有确定/不确定进度条，可取消；
- * - 重复生成同一条作业时按唯一标识增量更新（见 ChaoxingBankGenerator）；
- * - 没有正确答案的题留空，界面统一显示「暂无标准答案」。
+ * 信息架构：
+ * - 主页面不再平铺几十门课程：只保留简洁的「已选来源卡片」列表 + 主按钮「按课程挑选作业/考试」；
+ * - 挑选走多级菜单卡片弹层（BottomSheet）：
+ *   L1 课程列表（可搜索、按课程整组勾选、显示已选/总数）→
+ *   L2 进入某门课后展示该课的作业/考试卡片（支持单条勾选、全选本课程）；
+ * - 底部固定悬浮操作栏：显示「已选 N 项」与主按钮「生成题库」，**永远固定在屏幕底部**，
+ *   无论课程有多少个都不会被挤到最底下。
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChaoxingGenerateScreen(
     vm: QuizViewModel,
@@ -73,23 +93,23 @@ fun ChaoxingGenerateScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val gen = state.generate
     val candidates = state.generateCandidates
-    val courseFilter = state.generateCourseFilter
-    // 按课程顺序分组（openChaoxingGenerate 已按课程名排序）
-    val courseGroups = remember(candidates) {
-        candidates.groupBy { it.courseName.ifBlank { "未分类课程" } }.toList()
+
+    var pickerOpen by remember { mutableStateOf(false) }
+    var pickerCourse by rememberSaveable { mutableStateOf<String?>(null) }
+    var courseSearch by remember { mutableStateOf("") }
+
+    val selectedTasks = remember(candidates, state.generateSelected) {
+        candidates.filter { it.taskId in state.generateSelected }
     }
-    val visibleGroups = remember(courseGroups, courseFilter) {
-        if (courseFilter.isBlank()) courseGroups else courseGroups.filter { it.first == courseFilter }
-    }
-    // 记录折叠状态：默认全部展开；切换筛选后仍可记住各课程展开状态
-    val collapsed = remember { mutableStateOf(setOf<String>()) }
+    val selectedCoursesCount = remember(selectedTasks) { selectedTasks.map { it.courseName }.distinct().count() }
+    val totalCourses = remember(candidates) { candidates.map { it.courseName.ifBlank { "未分类课程" } }.distinct().count() }
 
     LaunchedEffect(Unit) {
         vm.openChaoxingGenerate()
     }
-    // 系统返回/手势与顶栏返回走同一套逻辑：正在生成时取消任务再退出
-    androidx.activity.compose.BackHandler { onBack() }
-    // 从待办页详情点「生成题库」进来：等候选列表加载完，自动选中该任务并开始
+    BackHandler { onBack() }
+
+    // 从待办页详情点「生成题库」进来：等候选加载完自动开始该任务
     LaunchedEffect(candidates) {
         if (!gen.running && candidates.isNotEmpty()) {
             vm.consumePendingGenerate()
@@ -100,252 +120,537 @@ fun ChaoxingGenerateScreen(
         Modifier
             .fillMaxSize()
             .background(AppColor.page())
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .statusBarsPadding(),
     ) {
-        AppTopBar(title = "从学习通生成题库", onBack = onBack)
+        AppTopBar(
+            title = "从学习通生成题库",
+            onBack = onBack,
+            actions = {
+                if (candidates.isNotEmpty() && !gen.running) {
+                    Text(
+                        "全选",
+                        style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.Medium),
+                        color = AppColor.accent(),
+                        modifier = Modifier
+                            .pressableClick(onClick = {
+                                vm.selectAllGenerateCandidates(selectedTasks.size != candidates.size)
+                            })
+                            .padding(horizontal = Tok.Space.sm, vertical = Tok.Space.sm),
+                    )
+                    Spacer(Modifier.width(Tok.Space.xs))
+                }
+            },
+        )
+
+        // 中部内容区：可滚动，但底部主操作永远固定在屏幕最下面
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Tok.Space.page)
-                .padding(bottom = Tok.Space.xl),
+                .fillMaxWidth(),
         ) {
-            AppCallout(
-                title = "本地生成 · 不依赖云端",
-                text = "读取学习通作业/考试页面里的题目和平台公布的答案，写入本机题库；" +
-                    "没有正确答案的题会留空并显示「暂无标准答案」。再次生成同一条作业/考试时会按唯一标识增量更新，不会重复加题。",
-                kind = CalloutKind.Info,
-            )
-
+            // 顶部进度或状态横幅（运行中始终吸顶展示，不会被结果挤掉）
             if (gen.running || gen.finished || gen.results.isNotEmpty() || gen.errors.isNotEmpty()) {
-                Spacer(Modifier.height(Tok.Space.md))
-                GenerationProgressCard(
-                    gen = gen,
-                    onCancel = vm::cancelGenerate,
-                    onOpenBank = onOpenBank,
-                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Tok.Space.page)
+                        .padding(top = Tok.Space.xs, bottom = Tok.Space.sm),
+                ) {
+                    GenerationProgressCard(
+                        gen = gen,
+                        onCancel = vm::cancelGenerate,
+                        onOpenBank = onOpenBank,
+                    )
+                }
             }
 
-            if (!gen.running) {
-                Spacer(Modifier.height(Tok.Space.md))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "选择作业 / 考试（${candidates.size}）",
-                        style = Tok.TypeScale.callout,
-                        color = AppText.primary(),
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (candidates.isNotEmpty()) {
-                        val visibleAllSelected = visibleGroups.all { (_, list) ->
-                            list.all { it.taskId in state.generateSelected }
-                        }
-                        AppButton(
-                            text = if (visibleAllSelected) "本页不选" else "全选本页",
-                            onClick = {
-                                if (visibleAllSelected) {
-                                    visibleGroups.forEach { (course, _) ->
-                                        vm.toggleGenerateCourseSelection(course, false)
-                                    }
-                                } else {
-                                    visibleGroups.forEach { (course, _) ->
-                                        vm.toggleGenerateCourseSelection(course, true)
-                                    }
-                                }
-                            },
-                            kind = AppButtonKind.Text,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(Tok.Space.xs))
-
-                if (candidates.isEmpty()) {
-                    AppCallout(
-                        title = "还没有可用的作业/考试",
-                        text = "请先到「待办」页登录学习通并刷新，抓取到带详情链接的作业/考试后，再回来生成题库。",
-                        kind = CalloutKind.Warning,
-                        action = {
-                            AppButton("去待办页", onClick = onNeedLogin, kind = AppButtonKind.Secondary)
-                        },
-                    )
-                } else {
-                    // 课程筛选：先选课，再在该课程下勾选作业/考试
-                    Spacer(Modifier.height(Tok.Space.xs))
-                    Text(
-                        "按课程筛选（${courseGroups.size} 门）",
-                        style = Tok.TypeScale.caption,
-                        color = AppText.secondary(),
-                    )
-                    Spacer(Modifier.height(Tok.Space.xs))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Tok.Space.xs),
-                        verticalArrangement = Arrangement.spacedBy(Tok.Space.xs),
+            if (candidates.isEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = Tok.Space.page)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(Tok.Space.xl))
+                    Box(
+                        Modifier
+                            .size(76.dp)
+                            .background(AppColor.accentSubtle(), Tok.Radii.lgShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        AppChip(
-                            text = "全部课程（${candidates.size}）",
-                            selected = courseFilter.isBlank(),
-                            onClick = { vm.setGenerateCourseFilter("") },
-                        )
-                        courseGroups.forEach { (course, list) ->
-                            AppChip(
-                                text = "$course（${list.size}）",
-                                selected = courseFilter == course,
-                                onClick = { vm.setGenerateCourseFilter(course) },
-                            )
-                        }
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = AppColor.accent(), modifier = Modifier.size(38.dp))
                     }
-                    Spacer(Modifier.height(Tok.Space.sm))
-
-                    visibleGroups.forEach { (course, tasks) ->
-                        val isCollapsed = course in collapsed.value
-                        val selectedInCourse = tasks.count { it.taskId in state.generateSelected }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = Tok.Space.sm),
-                        ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(AppColor.surface(), Tok.Radii.mdShape)
-                                    .pressableClick(
-                                        onClick = {
-                                            collapsed.value = if (isCollapsed) collapsed.value - course else collapsed.value + course
-                                        },
-                                        pressedScale = 0.99f,
-                                    )
-                                    .padding(horizontal = Tok.Space.sm, vertical = Tok.Space.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    (if (isCollapsed) "▸ " else "▾ ") + course,
-                                    style = Tok.TypeScale.callout,
-                                    color = AppText.primary(),
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    "$selectedInCourse/${tasks.size} 已选",
-                                    style = Tok.TypeScale.micro,
-                                    color = if (selectedInCourse > 0) AppColor.accent() else AppText.tertiary(),
-                                )
-                                Spacer(Modifier.width(Tok.Space.xs))
-                                AppButton(
-                                    text = if (selectedInCourse == tasks.size) "不选" else "全选",
-                                    onClick = { vm.toggleGenerateCourseSelection(course, selectedInCourse != tasks.size) },
-                                    kind = AppButtonKind.Text,
-                                )
-                            }
-                            if (!isCollapsed) {
-                                Spacer(Modifier.height(Tok.Space.xxs))
-                                tasks.forEach { task ->
-                                    androidx.compose.runtime.key(task.taskId) {
-                                        CandidateRow(
-                                            task = task,
-                                            selected = task.taskId in state.generateSelected,
-                                            onClick = { vm.toggleGenerateCandidate(task.taskId) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(Tok.Space.md))
+                    Spacer(Modifier.height(Tok.Space.lg))
+                    Text("还没有可生成的作业/考试", style = Tok.TypeScale.title, color = AppText.primary())
+                    Spacer(Modifier.height(Tok.Space.xs))
+                    Text(
+                        "学习通未登录或缓存为空。请先在「待办」页登录并刷新学习通作业列表，再回来一键生成。",
+                        style = Tok.TypeScale.body,
+                        color = AppText.secondary(),
+                        modifier = Modifier.padding(horizontal = Tok.Space.md),
+                    )
+                    Spacer(Modifier.height(Tok.Space.xl))
                     AppButton(
-                        text = "生成题库（已选 ${state.generateSelected.size} 项）",
-                        onClick = vm::startGenerate,
-                        enabled = state.generateSelected.isNotEmpty() && !gen.running,
+                        text = "去待办页登录 / 刷新学习通",
+                        onClick = onNeedLogin,
                         modifier = Modifier.fillMaxWidth(),
+                        kind = AppButtonKind.Primary,
                     )
                 }
             } else {
-                Spacer(Modifier.height(Tok.Space.md))
-                AppButton(
-                    text = "取消生成",
-                    onClick = vm::cancelGenerate,
-                    kind = AppButtonKind.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = Tok.Space.page,
+                        end = Tok.Space.page,
+                        top = Tok.Space.sm,
+                        bottom = Tok.Space.xl,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Tok.Space.md),
+                ) {
+                    item {
+                        // 概览卡：数字层级清晰 + 主选择入口
+                        Surface(
+                            shape = Tok.Radii.lgShape,
+                            color = AppColor.accent(),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(Tok.Space.xl)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("已选作业 / 考试", style = Tok.TypeScale.caption, color = AppColor.onAccent().copy(alpha = 0.85f))
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        "共 $totalCourses 门课程 · ${candidates.size} 项",
+                                        style = Tok.TypeScale.caption,
+                                        color = AppColor.onAccent().copy(alpha = 0.85f),
+                                    )
+                                }
+                                Spacer(Modifier.height(Tok.Space.sm))
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        "${selectedTasks.size}",
+                                        color = AppColor.onAccent(),
+                                        style = Tok.TypeScale.display.copy(fontSize = 40.sp, lineHeight = 44.sp),
+                                    )
+                                    Spacer(Modifier.width(Tok.Space.md))
+                                    Text(
+                                        "项已选 · 覆盖 $selectedCoursesCount 门课程",
+                                        style = Tok.TypeScale.callout,
+                                        color = AppColor.onAccent().copy(alpha = 0.9f),
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(Tok.Space.lg))
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .background(Color.White.copy(alpha = 0.2f), Tok.Radii.mdShape)
+                                        .pressableClick(onClick = {
+                                            pickerCourse = null
+                                            courseSearch = ""
+                                            pickerOpen = true
+                                        })
+                                        .padding(horizontal = Tok.Space.lg, vertical = Tok.Space.md),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                                        Icon(Icons.Rounded.Layers, contentDescription = null, tint = AppColor.onAccent(), modifier = Modifier.size(20.dp))
+                                        Text(
+                                            "按课程挑选作业 / 考试",
+                                            style = Tok.TypeScale.button,
+                                            color = AppColor.onAccent(),
+                                        )
+                                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = AppColor.onAccent(), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-            if (gen.needLogin) {
+                    if (gen.needLogin) {
+                        item {
+                            AppCallout(
+                                title = "学习通登录已过期",
+                                text = "请重新登录学习通后再生成。",
+                                kind = CalloutKind.Warning,
+                                action = { AppButton("去待办页登录", onClick = onNeedLogin, kind = AppButtonKind.Secondary) },
+                            )
+                        }
+                    }
+
+                    // 已选来源摘要（只列已选项，紧凑展示，没选时引导）
+                    if (selectedTasks.isEmpty()) {
+                        item {
+                            AppCallout(
+                                title = "还没有勾选内容",
+                                text = "点上方「按课程挑选作业 / 考试」，在卡片弹层里按课程勾选。",
+                                kind = CalloutKind.Info,
+                            )
+                        }
+                    } else {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("已选来源（${selectedTasks.size}）", style = Tok.TypeScale.headline, color = AppText.primary())
+                                Spacer(Modifier.weight(1f))
+                                if (!gen.running) {
+                                    Text(
+                                        "清空",
+                                        style = Tok.TypeScale.caption,
+                                        color = AppColor.danger(),
+                                        modifier = Modifier
+                                            .pressableClick(onClick = { vm.selectAllGenerateCandidates(false) })
+                                            .padding(Tok.Space.xs),
+                                    )
+                                }
+                            }
+                        }
+                        items(selectedTasks.take(30), key = { it.taskId }) { task ->
+                            SelectedTaskRow(task = task, enabled = !gen.running, onRemove = { vm.toggleGenerateCandidate(task.taskId) })
+                        }
+                        if (selectedTasks.size > 30) {
+                            item {
+                                Text(
+                                    "其余 ${selectedTasks.size - 30} 项已折叠，可在「按课程挑选」弹层中查看和修改。",
+                                    style = Tok.TypeScale.caption,
+                                    color = AppText.tertiary(),
+                                    modifier = Modifier.padding(horizontal = Tok.Space.xs),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 底部固定操作栏（固定钉在导航栏上方，绝不随课程多少被推走）
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = AppColor.raised(),
+            shadowElevation = 8.dp,
+        ) {
+            Column(
+                Modifier
+                    .navigationBarsPadding()
+                    .padding(horizontal = Tok.Space.page, vertical = Tok.Space.md),
+            ) {
+                if (gen.running) {
+                    AppButton(
+                        text = "取消生成（已完成项保留）",
+                        onClick = vm::cancelGenerate,
+                        modifier = Modifier.fillMaxWidth(),
+                        kind = AppButtonKind.Danger,
+                    )
+                } else {
+                    AppButton(
+                        text = if (selectedTasks.isEmpty()) "请先选择作业或考试"
+                        else if (selectedTasks.size == 1) "生成题库（已选 1 项）"
+                        else "批量生成题库（已选 ${selectedTasks.size} 项）",
+                        onClick = vm::startGenerate,
+                        enabled = selectedTasks.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+
+    // ---------- 多级菜单卡片弹层 ----------
+    if (pickerOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { pickerOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = AppColor.page(),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 620.dp)
+                    .padding(horizontal = Tok.Space.lg),
+            ) {
+                // 弹层顶栏
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (pickerCourse != null) {
+                        AppIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回课程列表",
+                            onClick = { pickerCourse = null },
+                        )
+                        Spacer(Modifier.width(Tok.Space.xs))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (pickerCourse == null) "选择课程" else (pickerCourse?.ifBlank { "未分类课程" } ?: ""),
+                            style = Tok.TypeScale.title.copy(fontSize = 18.sp),
+                            color = AppText.primary(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (pickerCourse == null) "共 $totalCourses 门课程 · 点课程卡片查看作业/考试" else "勾选该课程下的作业或考试",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.secondary(),
+                        )
+                    }
+                    AppIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        onClick = { pickerOpen = false },
+                    )
+                }
+
                 Spacer(Modifier.height(Tok.Space.sm))
-                AppCallout(
-                    title = "学习通登录已过期",
-                    text = "请到「待办」页重新登录学习通后再生成。",
-                    kind = CalloutKind.Warning,
-                    action = {
-                        AppButton("去待办页", onClick = onNeedLogin, kind = AppButtonKind.Secondary)
-                    },
-                )
+
+                if (pickerCourse == null) {
+                    // L1：课程搜索 + 课程卡片网格/列表
+                    AppField(
+                        value = courseSearch,
+                        onValueChange = { courseSearch = it },
+                        label = "",
+                        placeholder = "搜索课程名称…",
+                        leading = {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = AppText.tertiary(), modifier = Modifier.size(18.dp))
+                        },
+                        trailing = if (courseSearch.isNotEmpty()) ({
+                            Box(
+                                Modifier.size(32.dp).pressableClick(onClick = { courseSearch = "" }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "清除", tint = AppText.tertiary(), modifier = Modifier.size(16.dp))
+                            }
+                        }) else null,
+                    )
+                    Spacer(Modifier.height(Tok.Space.sm))
+
+                    val groups = remember(candidates, courseSearch) {
+                        candidates
+                            .groupBy { it.courseName.ifBlank { "未分类课程" } }
+                            .toList()
+                            .filter { (c, _) -> courseSearch.isBlank() || c.contains(courseSearch.trim(), ignoreCase = true) }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                    ) {
+                        if (groups.isEmpty()) {
+                            item {
+                                Text(
+                                    "没有匹配「$courseSearch」的课程",
+                                    style = Tok.TypeScale.body,
+                                    color = AppText.tertiary(),
+                                    modifier = Modifier.padding(Tok.Space.lg),
+                                )
+                            }
+                        }
+                        items(groups, key = { it.first }) { (course, list) ->
+                            val selectedIn = list.count { it.taskId in state.generateSelected }
+                            val allSelected = selectedIn == list.size
+                            val partial = selectedIn > 0 && !allSelected
+                            Surface(
+                                shape = Tok.Radii.mdShape,
+                                color = if (allSelected) AppColor.accentSubtle() else AppColor.surface(),
+                                border = if (allSelected) androidx.compose.foundation.BorderStroke(1.dp, AppColor.accent().copy(alpha = 0.4f)) else null,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .pressableClick(onClick = { pickerCourse = course }, pressedScale = 0.99f)
+                                        .padding(Tok.Space.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PsyIconBadge(
+                                        icon = Icons.Rounded.School,
+                                        tint = if (allSelected) AppColor.accent() else cn.campuslink.app.ui.theme.CoursePalette.hueOf(course, dark = false),
+                                        size = 42.dp,
+                                    )
+                                    Spacer(Modifier.width(Tok.Space.md))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            course,
+                                            style = Tok.TypeScale.headline.copy(fontSize = 15.sp),
+                                            color = AppText.primary(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(Tok.Space.xxs))
+                                        Text(
+                                            "共 ${list.size} 项 · 已选 $selectedIn 项",
+                                            style = Tok.TypeScale.caption,
+                                            color = if (selectedIn > 0) AppColor.accent() else AppText.secondary(),
+                                        )
+                                    }
+                                    // 整组勾选按钮
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (allSelected) AppColor.accent() else AppColor.inset(),
+                                        modifier = Modifier
+                                            .pressableClick(onClick = {
+                                                vm.toggleGenerateCourseSelection(course, !allSelected)
+                                            }),
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = Tok.Space.sm, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (allSelected || partial) {
+                                                Icon(
+                                                    Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = if (allSelected) AppColor.onAccent() else AppColor.accent(),
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                            Text(
+                                                if (allSelected) "已全选" else "全选",
+                                                style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (allSelected) AppColor.onAccent() else AppText.secondary(),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(Tok.Space.xs))
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "进入课程",
+                                        tint = AppText.tertiary(),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // L2：该门课下的作业/考试卡片
+                    val courseTasks = remember(candidates, pickerCourse) {
+                        candidates.filter { it.courseName.ifBlank { "未分类课程" } == pickerCourse }
+                    }
+                    val selectedInCourse = courseTasks.count { it.taskId in state.generateSelected }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = Tok.Space.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "本课程已选 $selectedInCourse / ${courseTasks.size}",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.secondary(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppButton(
+                            text = if (selectedInCourse == courseTasks.size) "取消全选" else "全选本课程",
+                            onClick = { vm.toggleGenerateCourseSelection(courseTasks.first().courseName.ifBlank { "未分类课程" }, selectedInCourse != courseTasks.size) },
+                            kind = AppButtonKind.Text,
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                    ) {
+                        items(courseTasks, key = { it.taskId }) { task ->
+                            val selected = task.taskId in state.generateSelected
+                            val isExam = task.kind == ChaoxingTask.KIND_EXAM
+                            Surface(
+                                shape = Tok.Radii.mdShape,
+                                color = if (selected) AppColor.accentSubtle() else AppColor.surface(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .pressableClick(onClick = { vm.toggleGenerateCandidate(task.taskId) })
+                                        .padding(Tok.Space.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(22.dp)
+                                            .background(
+                                                if (selected) AppColor.accent() else Color.Transparent,
+                                                RoundedCornerShape(7.dp),
+                                            )
+                                            .padding(1.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null, tint = AppColor.onAccent(), modifier = Modifier.size(16.dp))
+                                        } else {
+                                            Box(Modifier.fillMaxSize().background(AppColor.inset(), RoundedCornerShape(6.dp)))
+                                        }
+                                    }
+                                    Spacer(Modifier.width(Tok.Space.md))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            task.title,
+                                            style = Tok.TypeScale.body.copy(fontWeight = FontWeight.Medium),
+                                            color = AppText.primary(),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(Tok.Space.xxs))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                                            Text(
+                                                if (isExam) "考试" else "作业",
+                                                style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isExam) AppColor.warning() else AppColor.accent(),
+                                            )
+                                            if (task.statusRaw.isNotBlank()) {
+                                                Text(task.statusRaw, style = Tok.TypeScale.caption, color = AppText.secondary())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(Tok.Space.sm))
+                // 弹层底部也带「完成选择」确认按钮，方便单手操作
+                Box(Modifier.navigationBarsPadding().padding(bottom = Tok.Space.sm)) {
+                    AppButton(
+                        text = "完成（已选 ${selectedTasks.size} 项）",
+                        onClick = { pickerOpen = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CandidateRow(
-    task: ChaoxingTask,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val kindLabel = if (task.kind == ChaoxingTask.KIND_EXAM) "考试" else "作业"
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .background(
-                if (selected) AppColor.accentSubtle() else AppColor.surface(),
-                Tok.Radii.mdShape,
-            )
-            .pressableClick(onClick = onClick, pressedScale = 0.99f)
-            .padding(horizontal = Tok.Space.sm, vertical = Tok.Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
+private fun SelectedTaskRow(task: ChaoxingTask, enabled: Boolean, onRemove: () -> Unit) {
+    Surface(
+        shape = Tok.Radii.mdShape,
+        color = AppColor.surface(),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(
-            Modifier
-                .size(20.dp)
-                .background(
-                    if (selected) AppColor.accent() else AppColor.separator(),
-                    Tok.Radii.pillShape,
-                ),
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Tok.Space.lg, vertical = Tok.Space.md),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selected) {
-                Icon(
-                    Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = AppColor.onAccent(),
-                    modifier = Modifier.size(16.dp),
+            Column(Modifier.weight(1f)) {
+                Text(task.title, style = Tok.TypeScale.body.copy(fontWeight = FontWeight.Medium), color = AppText.primary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(Tok.Space.xxs))
+                Text(
+                    "${task.courseName.ifBlank { "未分类" }} · ${task.statusRaw.ifBlank { if (task.kind == ChaoxingTask.KIND_EXAM) "考试" else "作业" }}",
+                    style = Tok.TypeScale.caption,
+                    color = AppText.secondary(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Spacer(Modifier.width(Tok.Space.sm))
-        Column(Modifier.weight(1f)) {
-            Text(
-                task.title,
-                style = Tok.TypeScale.callout,
-                color = AppText.primary(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "$kindLabel · ${task.statusRaw.ifBlank { "—" }}",
-                style = Tok.TypeScale.caption,
-                color = AppText.secondary(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (task.deadline != null) {
-            Text(
-                task.deadline.replace("T", " ").take(16),
-                style = Tok.TypeScale.micro,
-                color = AppText.tertiary(),
-            )
+            if (enabled) {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .pressableClick(onClick = onRemove),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "移除", tint = AppText.tertiary(), modifier = Modifier.size(18.dp))
+                }
+            }
         }
     }
 }
@@ -356,135 +661,78 @@ private fun GenerationProgressCard(
     onCancel: () -> Unit,
     onOpenBank: (String) -> Unit,
 ) {
-    AppCard(contentPadding = Tok.Space.md) {
+    var showResults by remember { mutableStateOf(false) }
+    AppCard(contentPadding = Tok.Space.lg) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (gen.running) "正在生成…" else "生成结果",
-                    style = Tok.TypeScale.callout,
-                    color = AppText.primary(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
+                PsyIconBadge(
+                    icon = if (gen.running) Icons.Rounded.Description else Icons.Rounded.CheckCircle,
+                    tint = if (gen.running) AppColor.accent() else AppColor.success(),
+                    size = 36.dp,
                 )
-                if (gen.taskTotal > 1) {
+                Spacer(Modifier.width(Tok.Space.md))
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "任务 ${gen.taskIndex}/${gen.taskTotal}",
-                        style = Tok.TypeScale.caption,
-                        color = AppText.secondary(),
+                        if (gen.running) "正在生成题库…" else gen.message.ifBlank { "生成结果" },
+                        style = Tok.TypeScale.headline.copy(fontSize = 15.sp),
+                        color = AppText.primary(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-            Spacer(Modifier.height(Tok.Space.xs))
-            if (gen.taskTitle.isNotBlank()) {
-                Text(
-                    gen.taskTitle,
-                    style = Tok.TypeScale.caption,
-                    color = AppText.secondary(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Tok.Space.xs))
-            }
-            // 总进度：多任务按任务序号 + 当前任务内进度折算
-            val overall = gen.overallFraction
-            if (gen.running && (gen.total <= 0 || gen.taskTotal > 1)) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                    color = AppColor.accent(),
-                    trackColor = AppColor.separator(),
-                )
-            } else {
-                LinearProgressIndicator(
-                    progress = { overall },
-                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                    color = AppColor.accent(),
-                    trackColor = AppColor.separator(),
-                )
-            }
-            Spacer(Modifier.height(Tok.Space.xs))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    gen.message.ifBlank { if (gen.running) "处理中…" else "—" },
-                    style = Tok.TypeScale.caption,
-                    color = AppText.secondary(),
-                    modifier = Modifier.weight(1f),
-                )
-                if (gen.total > 0) {
-                    Text(
-                        "${(overall * 100).toInt()}%",
-                        style = Tok.TypeScale.caption,
-                        color = AppColor.accent(),
-                    )
-                }
-            }
-            if (gen.running && gen.stage == cn.campuslink.app.data.quiz.GenerateStage.COMMIT) {
-                Spacer(Modifier.height(Tok.Space.xs))
-                AppButton(
-                    "取消",
-                    onClick = onCancel,
-                    kind = AppButtonKind.Text,
-                )
-            }
-            if (gen.results.isNotEmpty()) {
-                Spacer(Modifier.height(Tok.Space.sm))
-                gen.results.forEach { r ->
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                            .background(AppColor.inset(), Tok.Radii.mdShape)
-                            .pressableClick(onClick = { onOpenBank(r.bankId) })
-                            .padding(Tok.Space.sm),
-                    ) {
-                        Text(
-                            r.bankName,
-                            style = Tok.TypeScale.callout,
-                            color = AppText.primary(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            (if (r.isNewBank) "新建题库" else "增量更新") +
-                                " · 共 ${r.total} 题 · 新增 ${r.inserted} · 更新 ${r.updated} · 未变 ${r.unchanged}" +
-                                if (r.removed > 0) " · 移除 ${r.removed}" else "",
-                            style = Tok.TypeScale.caption,
-                            color = AppText.secondary(),
-                        )
-                        if (r.noAnswerCount > 0) {
-                            Text(
-                                "${r.noAnswerCount} 题暂无标准答案（已留空）",
-                                style = Tok.TypeScale.caption,
-                                color = AppColor.warning(),
-                            )
-                        }
-                        if (r.imagesFailed > 0) {
-                            Text(
-                                "有 ${r.imagesFailed} 张配图未能下载，题目文字仍已保留",
-                                style = Tok.TypeScale.caption,
-                                color = AppText.tertiary(),
-                            )
-                        }
-                        Spacer(Modifier.height(Tok.Space.xxs))
-                        Text(
-                            "点击查看题库 ›",
-                            style = Tok.TypeScale.caption,
-                            color = AppColor.accent(),
-                        )
+                    if (gen.taskTotal > 1) {
+                        Text("任务 ${gen.taskIndex}/${gen.taskTotal}", style = Tok.TypeScale.caption, color = AppText.secondary())
                     }
                 }
+                if (gen.results.isNotEmpty() && !gen.running) {
+                    AppButton(
+                        text = if (showResults) "收起" else "详情",
+                        onClick = { showResults = !showResults },
+                        kind = AppButtonKind.Text,
+                    )
+                }
             }
-            if (gen.errors.isNotEmpty()) {
+            Spacer(Modifier.height(Tok.Space.md))
+            LinearProgressIndicator(
+                progress = { gen.overallFraction },
+                modifier = Modifier.fillMaxWidth().height(5.dp),
+                color = if (gen.running) AppColor.accent() else AppColor.success(),
+                trackColor = AppColor.inset(),
+            )
+            if (gen.message.isNotBlank() && gen.running) {
                 Spacer(Modifier.height(Tok.Space.sm))
-                AppCallout(
-                    title = "部分未成功（${gen.errors.size}）",
-                    text = gen.errors.take(8).joinToString("\n") +
-                        if (gen.errors.size > 8) "\n……还有 ${gen.errors.size - 8} 条" else "",
-                    kind = CalloutKind.Warning,
-                )
+                Text(gen.message, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!gen.running && gen.finished && gen.results.isEmpty() && gen.errors.isEmpty()) {
-                Spacer(Modifier.height(Tok.Space.xs))
-                Text("尚未开始生成", style = Tok.TypeScale.caption, color = AppText.secondary())
+            if (showResults || gen.running) {
+                if (gen.results.isNotEmpty()) {
+                    Spacer(Modifier.height(Tok.Space.sm))
+                    gen.results.forEach { r ->
+                        Surface(
+                            shape = Tok.Radii.smShape,
+                            color = AppColor.inset(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .pressableClick(onClick = { onOpenBank(r.bankId) }),
+                        ) {
+                            Column(Modifier.padding(Tok.Space.sm)) {
+                                Text(r.bankName, style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    (if (r.isNewBank) "新建" else "更新") + " · 共 ${r.total} 题 · 新增 ${r.inserted} · 更新 ${r.updated} · 未变 ${r.unchanged}" +
+                                        if (r.noAnswerCount > 0) " · ${r.noAnswerCount} 题暂无答案" else "",
+                                    style = Tok.TypeScale.caption,
+                                    color = AppText.secondary(),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (gen.errors.isNotEmpty()) {
+                    Spacer(Modifier.height(Tok.Space.sm))
+                    AppCallout(
+                        text = gen.errors.take(4).joinToString("\n") + if (gen.errors.size > 4) "\n……" else "",
+                        kind = CalloutKind.Warning,
+                    )
+                }
             }
         }
     }

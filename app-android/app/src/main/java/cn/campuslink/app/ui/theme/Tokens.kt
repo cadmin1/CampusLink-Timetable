@@ -35,7 +35,7 @@ object Tok {
         val xxxl = 48.dp
 
         /** 页面左右边距 */
-        val page = 16.dp
+        val page = 20.dp
 
         /** 卡片内边距 */
         val card = 16.dp
@@ -45,20 +45,17 @@ object Tok {
     }
 
     /**
-     * 圆角。
-     *
-     * 整体比第一版更圆一档：现代移动端的容器普遍在 16–24dp，
-     * 8/12 的直角感偏"表格"，不像卡片。这里是"胶囊语言"的基准 ——
-     * 凡是能做成胶囊的（按钮、输入框、标签、分段控件）一律 [pill]，
-     * 容器用 [lg]/[xl]，只有网格里的小块才用 [md]。
+     * 圆角：容器 20/24dp 柔和包裹，控件 14dp 圆润但不臃肿，胶囊 pill 只用于短标签/分段控件。
      */
     object Radii {
-        val sm = 10.dp
-        val md = 14.dp
-        val lg = 20.dp
+        val xs = 8.dp
+        val sm = 12.dp
+        val md = 16.dp
+        val lg = 22.dp
         val xl = 28.dp
         val pill = 999.dp
 
+        val xsShape = RoundedCornerShape(xs)
         val smShape = RoundedCornerShape(sm)
         val mdShape = RoundedCornerShape(md)
         val lgShape = RoundedCornerShape(lg)
@@ -67,67 +64,58 @@ object Tok {
     }
 
     /**
-     * 字号阶梯。
-     *
-     * 比第一版多了 `display`/`title`/`headline` 三档，正文回到 15sp ——
-     * 旧版把课表正文压到 9.5sp 是为了塞进 45dp 宽的格子，
-     * 那是布局问题，不该靠牺牲可读性解决。
+     * 字体排版：五级字阶，靠字重与字号差建立层级，不靠低透明度。
      */
     object TypeScale {
-        /** 页面大标题 */
         val display = TextStyle(
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 26.sp,
+            lineHeight = 33.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
         )
 
-        /** 弹层标题、区块主标题 */
         val title = TextStyle(
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp,
+            lineHeight = 27.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
         )
 
-        /** 卡片标题、列表主行 */
         val headline = TextStyle(
-            fontSize = 17.sp,
-            lineHeight = 24.sp,
+            fontSize = 16.sp,
+            lineHeight = 23.sp,
             fontWeight = FontWeight.SemiBold,
         )
 
-        /** 正文 */
         val body = TextStyle(
             fontSize = 15.sp,
             lineHeight = 22.sp,
             fontWeight = FontWeight.Normal,
         )
 
-        /** 次要正文 */
         val callout = TextStyle(
             fontSize = 14.sp,
             lineHeight = 20.sp,
             fontWeight = FontWeight.Normal,
         )
 
-        /** 元信息：教室、周次 */
         val caption = TextStyle(
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Normal,
         )
 
-        /** 标签、徽标 */
         val micro = TextStyle(
             fontSize = 11.sp,
-            lineHeight = 14.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.Medium,
         )
 
-        /** 按钮文字 */
         val button = TextStyle(
-            fontSize = 16.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.2.sp,
         )
     }
 
@@ -164,6 +152,12 @@ object Tok {
     object Size {
         /** 触控目标下限 */
         val touch = 48.dp
+
+        /** 标准输入框高度（固定槽位，账号密码不因右侧图标不同而高低不一） */
+        val field = 56.dp
+
+        /** 主操作按钮高度 */
+        val buttonPrimary = 52.dp
 
         /** 二级页顶栏高度 */
         val topBar = 56.dp

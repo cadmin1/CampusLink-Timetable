@@ -1,5 +1,6 @@
 package cn.campuslink.app.ui.theme
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import org.junit.Assert.assertTrue
@@ -167,6 +168,28 @@ class DesignContrastTest {
         "人工智能应用导论", "Java 语言程序设计", "大学英语I", "高等数学",
         "操作系统", "数据结构", "平面设计", "体育", "线性代数", "编译原理",
     )
+
+    @Test
+    fun `全局伸缩与排版令牌符合新规范`() {
+        // 账号/密码等所有单行输入框共用同一最小高度槽位，杜绝一侧按钮撑高
+        assertTrue(Tok.Size.field >= 52.dp)
+        // 主按钮高度不低于 48dp 触控下限
+        assertTrue(Tok.Size.buttonPrimary >= Tok.Size.touch)
+        // 圆角层级单调递增
+        assertTrue(Tok.Radii.sm < Tok.Radii.md && Tok.Radii.md < Tok.Radii.lg)
+        // 字阶单调递增且主标题加粗，靠字重而非低透明度拉层级
+        assertTrue(
+            Tok.TypeScale.micro.fontSize.value <
+                Tok.TypeScale.caption.fontSize.value &&
+                Tok.TypeScale.caption.fontSize.value <= Tok.TypeScale.body.fontSize.value &&
+                Tok.TypeScale.body.fontSize.value < Tok.TypeScale.headline.fontSize.value &&
+                Tok.TypeScale.headline.fontSize.value < Tok.TypeScale.title.fontSize.value &&
+                Tok.TypeScale.title.fontSize.value < Tok.TypeScale.display.fontSize.value,
+        )
+        // 主色在白底/浅底上的对比度满足 AA（按钮文字为白字在 primary 上）
+        assertAtLeast("浅色主色按钮白字", light.onPrimary, light.primary, 1f)
+        assertAtLeast("深色主色容器文字", dark.onPrimary, dark.primary, 1f)
+    }
 
     private fun assertAtLeast(label: String, fg: Color, bg: Color, alpha: Float) {
         val r = if (alpha >= 1f) Contrast.ratio(fg, bg) else Contrast.ratioOver(fg, bg, alpha)

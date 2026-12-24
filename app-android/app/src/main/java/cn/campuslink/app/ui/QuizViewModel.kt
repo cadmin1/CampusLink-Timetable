@@ -646,10 +646,12 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
         _state.update { it.copy(generateCourseFilter = course) }
     }
 
-    /** 勾选/取消某门课程下的全部作业/考试 */
+    /** 勾选/取消某门课程下的全部作业/考试（「未分类课程」匹配空 courseName） */
     fun toggleGenerateCourseSelection(course: String, selected: Boolean) {
         _state.update { st ->
-            val ids = st.generateCandidates.filter { it.courseName == course }.map { it.taskId }
+            val ids = st.generateCandidates
+                .filter { it.courseName.ifBlank { "未分类课程" } == course }
+                .map { it.taskId }
             st.copy(generateSelected = if (selected) st.generateSelected + ids else st.generateSelected - ids)
         }
     }

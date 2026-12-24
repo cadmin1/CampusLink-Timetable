@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -238,34 +239,46 @@ fun AppButton(
     loading: Boolean = false,
 ) {
     val active = enabled && !loading
+    val isPrimary = kind == AppButtonKind.Primary
     val bg = when (kind) {
-        AppButtonKind.Primary -> if (active) AppColor.accent() else AppColor.separator()
-        AppButtonKind.Secondary -> if (active) AppColor.accentSubtle() else Color.Transparent
-        AppButtonKind.Text, AppButtonKind.Danger -> Color.Transparent
+        AppButtonKind.Primary -> if (active) AppColor.accent() else AppColor.accent().copy(alpha = 0.32f)
+        AppButtonKind.Secondary -> if (active) AppColor.accentSubtle() else AppColor.inset().copy(alpha = 0.6f)
+        AppButtonKind.Text -> Color.Transparent
+        AppButtonKind.Danger -> AppColor.danger().copy(alpha = if (active) 0.10f else 0.05f)
     }
     val fg = when (kind) {
-        AppButtonKind.Primary -> if (active) AppColor.onAccent() else AppText.tertiary()
+        AppButtonKind.Primary -> AppColor.onAccent()
         AppButtonKind.Secondary -> if (active) AppColor.accent() else AppText.tertiary()
         AppButtonKind.Text -> if (active) AppColor.accent() else AppText.tertiary()
         AppButtonKind.Danger -> if (active) AppColor.danger() else AppText.tertiary()
     }
+    val shape = if (isPrimary || kind == AppButtonKind.Secondary || kind == AppButtonKind.Danger) Tok.Radii.mdShape else Tok.Radii.pillShape
+    val minH = if (kind == AppButtonKind.Text) 36.dp else Tok.Size.buttonPrimary
+    val border = if (kind == AppButtonKind.Danger) BorderStroke(1.dp, fg.copy(alpha = 0.35f)) else null
 
-    Box(
-        modifier
-            .heightIn(min = 38.dp)
-            .background(bg, Tok.Radii.pillShape)
-            .pressableClick(onClick = onClick, enabled = active, pressedScale = 0.97f)
-            .padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm),
-        contentAlignment = Alignment.Center,
+    Surface(
+        modifier = modifier.heightIn(min = minH),
+        shape = shape,
+        color = bg,
+        border = border,
     ) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = fg,
-            )
-        } else {
-            Text(text, style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.Medium), color = fg, maxLines = 1)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .pressableClick(onClick = onClick, enabled = active, pressedScale = 0.97f)
+                .heightIn(min = minH)
+                .padding(horizontal = Tok.Space.lg, vertical = Tok.Space.sm),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = fg,
+                )
+            } else {
+                Text(text, style = Tok.TypeScale.button, color = fg, maxLines = 1)
+            }
         }
     }
 }
@@ -320,33 +333,37 @@ fun AppField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    textStyle: TextStyle = Tok.TypeScale.callout,
+    textStyle: TextStyle = Tok.TypeScale.body,
     trailing: @Composable (() -> Unit)? = null,
+    leading: @Composable (() -> Unit)? = null,
+    shape: androidx.compose.ui.graphics.Shape? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         if (label.isNotEmpty()) {
             Text(
                 label,
-                style = Tok.TypeScale.caption,
+                style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
                 color = if (isError) AppColor.danger() else AppText.secondary(),
-                modifier = Modifier.padding(bottom = 3.dp, start = Tok.Space.xs),
+                modifier = Modifier.padding(bottom = 6.dp, start = 2.dp),
             )
         }
-        val shape = if (singleLine) Tok.Radii.pillShape else Tok.Radii.mdShape
+        val boxShape = shape ?: if (singleLine) Tok.Radii.mdShape else Tok.Radii.lgShape
         val container = when {
             isError -> AppColor.danger().copy(alpha = 0.08f)
             !enabled -> AppColor.surface().copy(alpha = 0.5f)
-            else -> AppColor.inset().copy(alpha = 0.6f)
+            else -> AppColor.inset()
+        }
+        val minBoxHeight = when {
+            !singleLine -> if (minHeight > 0) minHeight.dp else 96.dp
+            minHeight > 0 -> minHeight.dp
+            else -> Tok.Size.field
         }
         androidx.compose.foundation.text.BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (minHeight > 0) Modifier.heightIn(min = minHeight.dp)
-                    else Modifier.heightIn(min = 40.dp),
-                ),
+                .heightIn(min = minBoxHeight),
             enabled = enabled,
             singleLine = singleLine,
             textStyle = textStyle.copy(color = if (enabled) AppText.primary() else AppText.tertiary()),
@@ -358,10 +375,23 @@ fun AppField(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(container, shape)
-                        .padding(horizontal = 12.dp, vertical = if (singleLine) 8.dp else 10.dp),
+                        .heightIn(min = minBoxHeight)
+                        .background(container, boxShape)
+                        .padding(
+                            start = if (leading != null) Tok.Space.md else Tok.Space.lg,
+                            end = if (trailing != null) Tok.Space.xs else Tok.Space.lg,
+                            top = Tok.Space.md,
+                            bottom = Tok.Space.md,
+                        ),
                     verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
                 ) {
+                    if (leading != null) {
+                        Box(
+                            Modifier.size(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { leading.invoke() }
+                    }
                     Box(Modifier.weight(1f)) {
                         if (value.isEmpty() && placeholder != null) {
                             Text(
@@ -375,7 +405,7 @@ fun AppField(
                     }
                     if (trailing != null) {
                         Box(
-                            Modifier.heightIn(min = if (singleLine) 0.dp else 40.dp),
+                            Modifier.size(width = 40.dp, height = 40.dp),
                             contentAlignment = Alignment.Center,
                         ) { trailing.invoke() }
                     }
@@ -387,9 +417,69 @@ fun AppField(
                 errorText,
                 style = Tok.TypeScale.caption,
                 color = AppColor.danger(),
-                modifier = Modifier.padding(top = Tok.Space.xs, start = Tok.Space.xs),
+                modifier = Modifier.padding(top = Tok.Space.xs, start = 2.dp),
             )
         }
+    }
+}
+
+/**
+ * 分段切换器（用于登录/注册、分类筛选）：浅底凹槽 + 白色凸起滑块。
+ */
+@Composable
+fun AppSegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(AppColor.inset(), Tok.Radii.mdShape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .background(
+                        if (selected) AppColor.raised() else Color.Transparent,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .pressableClick(onClick = { onSelect(index) }, pressedScale = 0.98f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = Tok.TypeScale.callout.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                    color = if (selected) AppColor.accent() else AppText.secondary(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 色彩心理学语义图标色块（低饱和底色 + 饱和图标），为页面提供清晰锚点。
+ */
+@Composable
+fun PsyIconBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
+) {
+    Box(
+        modifier
+            .size(size)
+            .background(tint.copy(alpha = 0.12f), RoundedCornerShape(size * 0.3f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.52f))
     }
 }
 
