@@ -892,12 +892,16 @@ private fun TodoGroupCard(
     ) {
         Column(Modifier.fillMaxWidth()) {
             todos.forEachIndexed { index, todo ->
-                SwipeToDelete(onDelete = { onDelete(todo) }) {
-                    TodoRow(
-                        todo = todo,
-                        onToggle = { onToggle(todo) },
-                        onClick = { onClick(todo) },
-                    )
+                // key：按 todoId 跟踪行身份。滑动删除一行后，后面行的 SwipeToDismissBox 状态
+                // 不会因为位置前移被错配到已滑走的状态上
+                androidx.compose.runtime.key(todo.todoId) {
+                    SwipeToDelete(onDelete = { onDelete(todo) }) {
+                        TodoRow(
+                            todo = todo,
+                            onToggle = { onToggle(todo) },
+                            onClick = { onClick(todo) },
+                        )
+                    }
                 }
                 if (index != todos.lastIndex) {
                     Box(
@@ -1297,8 +1301,8 @@ internal fun DateTimeWheelsDialog(
                         onClick = {
                             onConfirm(LocalDateTime.of(picked, LocalTime.of(hour, minute)))
                         },
-            kind = AppButtonKind.Text,
-        )
+                        kind = AppButtonKind.Text,
+                    )
                 }
             }
         }

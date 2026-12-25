@@ -789,12 +789,13 @@ fun TermDialog(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                AppButton(text = "＋ 新建学期", onClick = { creating = true }, kind = AppButtonKind.Text)
+                AppButton(text = "＋ 新建学期", onClick = { creating = true }, kind = AppButtonKind.Text, modifier = Modifier.fillMaxWidth())
                 current?.let {
                     AppButton(
                         text = "设置开学日",
                         onClick = { editingStart = it.startDate ?: "" },
                         kind = AppButtonKind.Text,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     AppButton(
                         text = "删除当前学期（课程会保留）",

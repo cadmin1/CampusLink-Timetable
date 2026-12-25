@@ -466,7 +466,13 @@ fun QuizHomeScreen(
 
                 if (state.banks.isEmpty()) {
                     Column(
-                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Tok.Space.page),
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            // 与题库列表一致：静止浅层只露标题行，上滑后才渐显空态卡片
+                            .graphicsLayer { alpha = ((cover - 0.12f) / 0.25f).coerceIn(0f, 1f) }
+                            .verticalScroll(rememberScrollState())
+                            .padding(Tok.Space.page),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Surface(shape = Tok.Radii.lgShape, color = AppColor.surface(), modifier = Modifier.fillMaxWidth()) {

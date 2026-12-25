@@ -189,7 +189,8 @@ internal fun EmptyTimetable(onAdd: () -> Unit, onImport: () -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = Tok.Space.lg, vertical = Tok.Space.lg),
+            // 底部留出悬浮胶囊导航的高度，空态卡片里的按钮可以完整滚到胶囊上方
+            .padding(start = Tok.Space.lg, end = Tok.Space.lg, top = Tok.Space.lg, bottom = 116.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
