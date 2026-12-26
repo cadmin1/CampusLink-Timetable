@@ -157,7 +157,6 @@ fun QuizHomeScreen(
     var resetBank by remember { mutableStateOf<QuizBank?>(null) }
     var showFormatDialog by remember { mutableStateOf(false) }
     var bankCourseFilter by remember { mutableStateOf("") }
-    var shareExpanded by remember { mutableStateOf(false) }
     var actionsBank by remember { mutableStateOf<QuizBank?>(null) }
 
     val bankCourseGroups = remember(state.banks) {
@@ -806,38 +805,6 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Tok.TypeScale.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = if (selected) AppColor.onAccent() else AppText.secondary(), maxLines = 1)
-    }
-}
-
-@Composable
-private fun ShareCodeCardV3(
-    shareCode: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onCodeChange: (String) -> Unit,
-    onImport: () -> Unit,
-    importing: Boolean,
-    success: String?,
-    error: String?,
-) {
-    Surface(shape = Tok.Radii.mdShape, color = AppColor.surface(), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Tok.Space.lg)) {
-            Row(Modifier.fillMaxWidth().pressableClick(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
-                PsyIconBadge(icon = Icons.Rounded.QrCode2, tint = AppColor.accent(), size = 30.dp)
-                Spacer(Modifier.width(Tok.Space.md))
-                Text("通过分享码导入题库", style = Tok.TypeScale.body.copy(fontWeight = FontWeight.Medium), color = AppText.primary(), modifier = Modifier.weight(1f))
-                Text(if (expanded) "收起" else "展开", style = Tok.TypeScale.caption, color = AppText.secondary())
-            }
-            if (expanded) {
-                Spacer(Modifier.height(Tok.Space.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                    AppField(value = shareCode, onValueChange = onCodeChange, label = "", placeholder = "输入 8 位分享码", modifier = Modifier.weight(1f))
-                    AppButton(text = "导入", onClick = onImport, enabled = !importing && shareCode.isNotBlank(), kind = AppButtonKind.Secondary)
-                }
-                success?.let { Spacer(Modifier.height(Tok.Space.xs)); AppCallout(text = it, kind = CalloutKind.Success) }
-                error?.let { Spacer(Modifier.height(Tok.Space.xs)); AppCallout(text = it, kind = CalloutKind.Error) }
-            }
-        }
     }
 }
 
