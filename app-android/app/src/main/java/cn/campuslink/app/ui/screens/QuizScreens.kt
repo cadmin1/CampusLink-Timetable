@@ -203,6 +203,22 @@ fun QuizHomeScreen(
     val sheetShadow = (cover * 18f).dp
     val bgScale = 1f - cover * 0.04f
 
+    // 松手吸附：速度优先（轻甩直接切档），慢拖则「从当前档往另一档拖过 35% 行程」就切档。
+    // 用吸附后的稳定标志 sheetFullCover 做滞回：上滑与下滑各只需 35% 行程，之前要拖满 60%+，手感迟钝。
+    val settleSheet: (Float) -> Unit = { velocityY ->
+        if (draggingSheet || (sheetOffset != 0f && sheetOffset != restPx)) {
+            draggingSheet = false
+            val covered = when {
+                velocityY < -350f -> true
+                velocityY > 350f -> false
+                sheetFullCover -> sheetOffset <= restPx * 0.35f
+                else -> sheetOffset < restPx * 0.65f
+            }
+            sheetOffset = if (covered) 0f else restPx
+            sheetFullCover = covered
+        }
+    }
+
     // 列表滚到顶后继续下拉 → 面板顺势回落（不需要先找把手）
     val sheetNested = remember {
         object : NestedScrollConnection {
@@ -225,30 +241,17 @@ fun QuizHomeScreen(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (draggingSheet) {
-                    draggingSheet = false
-                    val covered = sheetOffset < restPx * 0.40f
-                    sheetOffset = if (covered) 0f else restPx
-                    sheetFullCover = covered
-                }
+                settleSheet(available.y)
                 return Velocity.Zero
             }
         }
     }
 
-    // 拖动面板：跟手移动 + 松手吸附（超过 40% 行程切到另一档）
+    // 拖动面板：跟手移动 + 松手吸附（见 settleSheet）
     val onSheetDrag: (Float) -> Unit = { delta ->
         draggingSheet = true
         val next = (sheetOffset + delta).coerceIn(0f, restPx)
         if (next != sheetOffset) sheetOffset = next
-    }
-    val onSheetDragEnd: () -> Unit = {
-        if (draggingSheet) {
-            draggingSheet = false
-            val covered = sheetOffset < restPx * 0.40f
-            sheetOffset = if (covered) 0f else restPx
-            sheetFullCover = covered
-        }
     }
 
     Box(
@@ -430,7 +433,7 @@ fun QuizHomeScreen(
                     // 完全覆盖档下把手势让给 LazyColumn（滚到顶后由嵌套滚动桥接管下拉回落）；
                     // 用吸附后的稳定标志而不是实时 cover，避免拖到一半被重新启用的 draggable 抢走手势
                     enabled = !sheetFullCover,
-                    onDragStopped = { onSheetDragEnd() },
+                    onDragStopped = { velocityY -> settleSheet(velocityY) },
                 ),
             shape = RoundedCornerShape(topStart = sheetCorner, topEnd = sheetCorner),
             color = AppColor.page(),
@@ -448,7 +451,7 @@ fun QuizHomeScreen(
                         .draggable(
                             state = rememberDraggableState(onSheetDrag),
                             orientation = Orientation.Vertical,
-                            onDragStopped = { onSheetDragEnd() },
+                            onDragStopped = { velocityY -> settleSheet(velocityY) },
                         ),
                 ) {
                 // 把手：随分层进度淡入（静止时没有浮层接缝，只留一句轻提示）
