@@ -73,6 +73,7 @@ import cn.campuslink.app.ui.theme.AppDialog
 import cn.campuslink.app.ui.theme.AppDivider
 import cn.campuslink.app.ui.theme.AppListRow
 import cn.campuslink.app.ui.theme.AppSheet
+import cn.campuslink.app.ui.theme.AppSheetTitle
 import cn.campuslink.app.ui.theme.PsyIconBadge
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
@@ -168,13 +169,14 @@ fun QuizHomeScreen(
     }
     val bankListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val accent = AppColor.accent()
+    var shareSheetOpen by remember { mutableStateOf(false) }
 
-    // ===================== 一体化分层：静止时只露 25%，上滑才渐渐分层直到覆盖 =====================
-    // 设计要点：
-    // - 静止态：面板顶边在屏高 75% 处（只露 25%），无圆角、无阴影、与页面同底色 ——
+    // ===================== 一体化分层：静止时面板只占底部 25%，上滑才渐渐分层直到覆盖 =====================
+    // - 静止态：面板顶边在屏高 75% 处（露出约 25%），无圆角、无阴影、与页面同底色 ——
     //   看起来和上半部分是一整页，没有「浮层 / 卡片」的接缝；
-    // - 上滑：面板跟手上升，圆角 0→28dp、阴影 0→18dp、上半部分逐渐退后变淡，
-    //   「分层」是随着手势慢慢长出来的，直到面板完全覆盖（cover=1）；
+    // - 上半层内容（标题 + 数据横幅 + 入口 + 学习通生成 + 分享码 + 最近练习）按真实高度铺满到面板顶，
+    //   不依赖固定占位，也就不会出现「上半层很空」的留白；
+    // - 上滑：面板跟手上升，圆角 0→28dp、阴影 0→18dp、上半部分逐渐退后变淡，直到完全覆盖（cover=1）；
     // - 下拉松手吸附回静止态（25%）；完全覆盖后题库列表才允许自身滚动。
     val density = androidx.compose.ui.platform.LocalDensity.current
     var actualHpx by remember { mutableStateOf(0f) }
@@ -186,8 +188,8 @@ fun QuizHomeScreen(
     var restPx by remember { mutableStateOf(0f) }
     LaunchedEffect(actualHpx) {
         if (actualHpx > 0f) {
-            // 静止浅层：面板顶边在 73% 处（露出约 27%），标题行刚好浮在底部悬浮胶囊上方
-            restPx = actualHpx * 0.73f
+            // 静止浅层：面板顶边在 75% 处（露出 25%），标题行刚好浮在底部悬浮胶囊上方
+            restPx = actualHpx * 0.75f
             if (sheetOffset == 0f) sheetOffset = restPx
         }
     }
@@ -256,7 +258,7 @@ fun QuizHomeScreen(
             .background(AppColor.page())
             .onGloballyPositioned { actualHpx = it.size.height.toFloat() },
     ) {
-        // ---------------- 上半部分：刷题概览与入口（静止时完整可见可点）----------------
+        // ---------------- 上半层：刷题概览与入口（填满到面板顶，不留大片空白）----------------
         Column(
             Modifier
                 .fillMaxSize()
@@ -292,6 +294,7 @@ fun QuizHomeScreen(
                 }
                 item(key = "hero") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = Tok.Space.page)) {
+                        // 数据横幅：今日已刷 / 正确率 / 待复习错题
                         Surface(shape = Tok.Radii.lgShape, color = AppColor.accent()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = Tok.Space.lg, vertical = Tok.Space.md),
@@ -305,6 +308,7 @@ fun QuizHomeScreen(
                             }
                         }
                         Spacer(Modifier.height(Tok.Space.sm))
+                        // 四个轻入口
                         Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
                             CompactActionChip(Modifier.weight(1f), Icons.Rounded.Cancel, AppColor.warning(), "错题本", "${state.wrongItems.size} 题", onOpenWrongBook)
                             CompactActionChip(Modifier.weight(1f), Icons.Rounded.CloudDownload, AppColor.accent(), "公共题库", "云端题库", onOpenPublicBanks)
@@ -312,6 +316,7 @@ fun QuizHomeScreen(
                             CompactActionChip(Modifier.weight(1f), Icons.Rounded.Description, AppColor.warning(), "格式示例", "导入模板", { showFormatDialog = true })
                         }
                         Spacer(Modifier.height(Tok.Space.sm))
+                        // 学习通生成入口（唯一强 CTA）
                         Surface(
                             shape = Tok.Radii.mdShape,
                             color = AppColor.accentSubtle(),
@@ -336,6 +341,24 @@ fun QuizHomeScreen(
                                 }
                             }
                         }
+                        // 分享码入口：放在上半层显眼位置（之前埋在列表底部，看不到输入框）
+                        Spacer(Modifier.height(Tok.Space.sm))
+                        Surface(
+                            shape = Tok.Radii.mdShape,
+                            color = AppColor.surface(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth().pressableClick(onClick = { shareSheetOpen = true }),
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = Tok.Space.lg, vertical = Tok.Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                                PsyIconBadge(icon = Icons.Rounded.QrCode2, tint = accent, size = 32.dp)
+                                Spacer(Modifier.width(Tok.Space.md))
+                                Column(Modifier.weight(1f)) {
+                                    Text("通过分享码导入题库", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.Medium), color = AppText.primary(), maxLines = 1)
+                                    Text("输入同学给的 8 位分享码", style = Tok.TypeScale.caption, color = AppText.tertiary(), maxLines = 1)
+                                }
+                                Text("输入 ›", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = accent)
+                            }
+                        }
                         if (state.resumablePractice) {
                             Spacer(Modifier.height(Tok.Space.sm))
                             Surface(
@@ -349,12 +372,49 @@ fun QuizHomeScreen(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(Tok.Space.sm))
+                    }
+                }
+                // 最近练习记录：让上半层有真实内容可填，而不是留白
+                val recent = state.recentSessions.filter { it.finishedAt != null }.take(3)
+                if (recent.isNotEmpty()) {
+                    item(key = "recent") {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = Tok.Space.page)) {
+                            Row(Modifier.fillMaxWidth().padding(bottom = Tok.Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                                Text("最近练习", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppText.secondary(), modifier = Modifier.weight(1f))
+                                Text("共 ${state.recentSessions.size} 次", style = Tok.TypeScale.micro, color = AppText.tertiary())
+                            }
+                            recent.forEach { s ->
+                                val bankName = state.banks.firstOrNull { it.bankId == s.bankId }?.name ?: "题库"
+                                val modeLabel = when (s.mode) {
+                                    QuizSession.MODE_RANDOM -> "随机练习"
+                                    QuizSession.MODE_WRONG_BOOK -> "错题重练"
+                                    else -> "顺序练习"
+                                }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(bankName, style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium), color = AppText.primary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("$modeLabel · 共 ${s.totalCount} 题", style = Tok.TypeScale.micro, color = AppText.tertiary(), maxLines = 1)
+                                    }
+                                    Text(
+                                        "${s.correctCount}/${s.totalCount}",
+                                        style = Tok.TypeScale.caption.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold),
+                                        color = if (s.totalCount > 0 && s.correctCount * 2 >= s.totalCount) AppColor.success() else AppColor.warning(),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // ---------------- 下半部分：静止时与页面一体，上滑时长出圆角与阴影 ----------------
+        // ---------------- 下半层：静止时与页面一体，上滑时长出圆角与阴影 ----------------
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -530,23 +590,60 @@ fun QuizHomeScreen(
                                 },
                             )
                         }
-                        item(key = "share-code") {
-                            Spacer(Modifier.height(Tok.Space.xs))
-                            ShareCodeCardV3(
-                                shareCode = state.shareCode,
-                                expanded = shareExpanded,
-                                onToggle = { shareExpanded = !shareExpanded },
-                                onCodeChange = vm::setShareCode,
-                                onImport = vm::importByShareCode,
-                                importing = state.busy,
-                                success = state.shareSuccess,
-                                error = state.shareError,
-                            )
+                        item(key = "share-code-hint") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .pressableClick(onClick = { shareSheetOpen = true })
+                                    .padding(vertical = Tok.Space.sm),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = AppText.tertiary(), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("有同学的分享码？点这里导入题库", style = Tok.TypeScale.caption, color = AppText.secondary())
+                            }
                         }
                     }
                     }
                 }
             }
+        }
+    }
+
+    // 分享码导入底部弹层：输入 8 位码 → 导入副本（不再埋在列表底部看不到）
+    if (shareSheetOpen) {
+        AppSheet(onDismiss = { shareSheetOpen = false }) {
+            AppSheetTitle(
+                text = "通过分享码导入题库",
+                subtitle = "输入同学分享给你的 8 位分享码，导入一份题库副本",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                AppField(
+                    value = state.shareCode,
+                    onValueChange = vm::setShareCode,
+                    label = "",
+                    placeholder = "例如 AB12CD34",
+                    modifier = Modifier.weight(1f),
+                )
+                AppButton(
+                    text = if (state.busy) "导入中" else "导入",
+                    onClick = {
+                        vm.importByShareCode()
+                    },
+                    enabled = !state.busy && state.shareCode.isNotBlank(),
+                    kind = AppButtonKind.Primary,
+                )
+            }
+            state.shareSuccess?.let {
+                Spacer(Modifier.height(Tok.Space.sm))
+                AppCallout(text = it, kind = CalloutKind.Success)
+            }
+            state.shareError?.let {
+                Spacer(Modifier.height(Tok.Space.sm))
+                AppCallout(text = it, kind = CalloutKind.Error)
+            }
+            Spacer(Modifier.height(Tok.Space.md))
         }
     }
 
