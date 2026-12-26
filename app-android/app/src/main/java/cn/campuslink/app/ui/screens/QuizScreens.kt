@@ -73,6 +73,7 @@ import cn.campuslink.app.ui.theme.AppDialog
 import cn.campuslink.app.ui.theme.AppDivider
 import cn.campuslink.app.ui.theme.AppListRow
 import cn.campuslink.app.ui.theme.AppSheet
+import cn.campuslink.app.ui.theme.AppSheetTitle
 import cn.campuslink.app.ui.theme.PsyIconBadge
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
@@ -167,6 +168,7 @@ fun QuizHomeScreen(
     }
     val bankListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val accent = AppColor.accent()
+    var shareSheetOpen by remember { mutableStateOf(false) }
 
     // ===================== 一体化分层：静止时面板只占底部 25%，上滑才渐渐分层直到覆盖 =====================
     // - 静止态：面板顶边在屏高 75% 处（露出约 25%），无圆角、无阴影、与页面同底色 ——
@@ -338,54 +340,25 @@ fun QuizHomeScreen(
                                 }
                             }
                         }
-                        // 分享码导入：输入框直接放在页面上（不再收进弹层，一眼能看到并直接输入）
+                        // 分享码导入：页面上只留一行轻入口，点开二级底部弹窗再输入（保持首页清爽）
                         Spacer(Modifier.height(Tok.Space.sm))
                         Surface(
                             shape = Tok.Radii.mdShape,
                             color = AppColor.surface(),
                             border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().pressableClick(onClick = { shareSheetOpen = true }),
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    PsyIconBadge(icon = Icons.Rounded.QrCode2, tint = accent, size = 28.dp)
-                                    Spacer(Modifier.width(Tok.Space.sm))
-                                    Text(
-                                        "通过分享码导入题库",
-                                        style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium),
-                                        color = AppText.secondary(),
-                                        modifier = Modifier.weight(1f),
-                                    )
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = Tok.Space.lg, vertical = Tok.Space.sm + 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PsyIconBadge(icon = Icons.Rounded.QrCode2, tint = accent, size = 32.dp)
+                                Spacer(Modifier.width(Tok.Space.md))
+                                Column(Modifier.weight(1f)) {
+                                    Text("通过分享码导入题库", style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.Medium), color = AppText.primary(), maxLines = 1)
+                                    Text("输入同学给的 8 位分享码", style = Tok.TypeScale.caption, color = AppText.tertiary(), maxLines = 1)
                                 }
-                                Spacer(Modifier.height(Tok.Space.xs))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    AppField(
-                                        value = state.shareCode,
-                                        onValueChange = vm::setShareCode,
-                                        label = "",
-                                        placeholder = "输入 8 位分享码",
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    AppButton(
-                                        text = if (state.busy) "导入中" else "导入",
-                                        onClick = { vm.importByShareCode() },
-                                        // 固定宽度：AppButton 内部 fillMaxWidth 在 Row 里会把整行宽度占满，
-                                        // 把左边带 weight 的输入框挤成一条缝（实测输入框只有 96px 宽）
-                                        modifier = Modifier.width(88.dp),
-                                        enabled = !state.busy && state.shareCode.isNotBlank(),
-                                        kind = AppButtonKind.Primary,
-                                    )                                }
-                                state.shareSuccess?.let {
-                                    Spacer(Modifier.height(Tok.Space.xs))
-                                    AppCallout(text = it, kind = CalloutKind.Success)
-                                }
-                                state.shareError?.let {
-                                    Spacer(Modifier.height(Tok.Space.xs))
-                                    AppCallout(text = it, kind = CalloutKind.Error)
-                                }
+                                Text("输入 ›", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = accent)
                             }
                         }
                         if (state.resumablePractice) {
@@ -623,6 +596,41 @@ fun QuizHomeScreen(
                     }
                 }
             }
+        }
+    }
+
+    // 分享码导入二级弹窗：输入 8 位分享码 → 导入副本（首页只留一行入口，弹窗里专心输入）
+    if (shareSheetOpen) {
+        AppSheet(onDismiss = { shareSheetOpen = false }) {
+            AppSheetTitle(
+                text = "通过分享码导入题库",
+                subtitle = "输入同学分享给你的 8 位分享码，导入一份题库副本",
+            )
+            AppField(
+                value = state.shareCode,
+                onValueChange = vm::setShareCode,
+                label = "",
+                placeholder = "输入 8 位分享码",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            state.shareSuccess?.let {
+                Spacer(Modifier.height(Tok.Space.sm))
+                AppCallout(text = it, kind = CalloutKind.Success)
+            }
+            state.shareError?.let {
+                Spacer(Modifier.height(Tok.Space.sm))
+                AppCallout(text = it, kind = CalloutKind.Error)
+            }
+            Spacer(Modifier.height(Tok.Space.lg))
+            AppButton(
+                text = if (state.busy) "导入中" else "导入题库",
+                onClick = { vm.importByShareCode() },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.busy && state.shareCode.isNotBlank(),
+                loading = state.busy,
+                kind = AppButtonKind.Primary,
+            )
+            Spacer(Modifier.height(Tok.Space.sm))
         }
     }
 
