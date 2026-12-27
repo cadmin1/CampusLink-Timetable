@@ -90,7 +90,7 @@ app/src/main/java/cn/campuslink/app/
 │   ├── local/
 │   │   ├── Entities.kt         Room 实体
 │   │   ├── Daos.kt             DAO
-│   │   └── CampusLinkDatabase.kt  Room 数据库 + 显式迁移链（version 11）
+│   │   └── CampusLinkDatabase.kt  Room 数据库 + 显式迁移链（version 14）
 │   ├── remote/
 │   │   ├── Dtos.kt             服务端契约 DTO
 │   │   ├── ApiClient.kt        OkHttp + kotlinx.serialization
@@ -114,14 +114,17 @@ app/src/main/java/cn/campuslink/app/
     ├── LearnViewModel.kt       学习通独立状态容器
     ├── theme/                  Tokens / Components / Theme / Motion
     └── screens/
-        ├── TimetableScreen.kt     课程表
-        ├── TimetableTodayViews.kt 今天视图
-        ├── TimetableWeekViews.kt  周视图
+        ├── TimetableScreen.kt     课程表（周网格 + 课表菜单底部面板）
+        ├── TimetableTodayViews.kt 空课表引导 / 放假提醒等辅助视图
+        ├── TimetableWeekViews.kt  周视图（网格 / 时间轴两种样式）
         ├── TimetableDialogs.kt    课程编辑 / 调课 / 学期弹层
-        ├── TodoScreen.kt          待办
+        ├── TodoScreen.kt          待办（学习通横向时间轴 + 分组清单）
         ├── ImportScreen.kt        课表导入向导
         ├── MineScreen.kt          我的 / 上课提醒 / 账号
         ├── AuthScreen.kt          登录 / 注册
+        ├── QuizScreens.kt         刷题（首页 / 题库详情 / 练习 / 错题本 / 公共题库 / 学习模式 / 导入）
+        ├── QuizQuestionImages.kt  题目配图
+        ├── ChaoxingGenerateScreen.kt 学习通作业/考试生成题库（多级菜单弹层）
         ├── ChaoxingLoginScreen.kt 学习通登录（WebView 内由用户完成）
         ├── ChaoxingGradeScreen.kt 学习通综合成绩
         ├── ChaoxingTaskDetailScreen.kt 学习通作业详情

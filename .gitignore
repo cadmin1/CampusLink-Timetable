@@ -1,4 +1,4 @@
-# ---------- Android ----------
+﻿# ---------- Android ----------
 app-android/.gradle/
 app-android/.kotlin/
 app-android/build/
@@ -20,7 +20,8 @@ server/cloudbaserc.json
 # ---------- 题库数据 ----------
 # 完整题库属于外部资料，不进公开仓库；仅用于本地生成云端公共题库
 docs/题库数据/
-docs/images/
+# README 界面截图（已脱敏的真机实拍）随仓库公开
+!docs/images/
 app-android/app/src/test/resources/ai_intro_sample.docx
 
 # ---------- 工具产物 ----------
