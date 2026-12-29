@@ -1,3 +1,4 @@
+﻿import java.io.File
 import java.util.Properties
 
 plugins {
@@ -26,15 +27,28 @@ val supabaseAnonKey: String = readLocalProp("SUPABASE_ANON_KEY")
 // AI 代理的根地址。
 //
 // 不能复用 API_BASE_URL：那个地址末尾带 `/api/v1`，而 AI 代理挂在
-// Release 签名。keystore 与口令都在 local.properties（已 gitignore），
-// 没配时 release 退化成未签名包 —— 只能装调试版，不会悄悄打出一个
-// 签名信息错乱的包来。
+// Release 签名（keystore 与口令绝不进 Git）。
+//
+// 签名配置优先级：
+// 1. `oppo-keystore.properties`（OPPO 上架专属密钥，独立文件，存在时优先生效）
+// 2. `local.properties` 里的 KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
+//
 // 变量名故意带 release 前缀：signingConfig 块里 keyAlias/keyPassword
 // 是同名属性，同名局部变量会被解析到接收者上，赋出 null。
-val releaseStoreFile: String = readLocalProp("KEYSTORE_FILE")
-val releaseStorePassword: String = readLocalProp("KEYSTORE_PASSWORD")
-val releaseKeyAlias: String = readLocalProp("KEY_ALIAS")
-val releaseKeyPassword: String = readLocalProp("KEY_PASSWORD")
+fun readPropFrom(file: java.io.File, key: String): String {
+    if (!file.exists()) return ""
+    val p = Properties()
+    file.inputStream().use { p.load(it) }
+    return p.getProperty(key, "")
+}
+val oppoPropsFile = rootProject.file("oppo-keystore.properties")
+fun readSignProp(key: String): String =
+    if (oppoPropsFile.exists()) readPropFrom(oppoPropsFile, key) else readLocalProp(key)
+
+val releaseStoreFile: String = readSignProp("KEYSTORE_FILE")
+val releaseStorePassword: String = readSignProp("KEYSTORE_PASSWORD")
+val releaseKeyAlias: String = readSignProp("KEY_ALIAS")
+val releaseKeyPassword: String = readSignProp("KEY_PASSWORD")
 val hasReleaseSigning = releaseStoreFile.isNotBlank() &&
     releaseStorePassword.isNotBlank() && releaseKeyAlias.isNotBlank()
     namespace = "cn.campuslink.app"
@@ -45,11 +59,12 @@ val hasReleaseSigning = releaseStoreFile.isNotBlank() &&
     buildToolsVersion = "35.0.1"
 
     defaultConfig {
-        applicationId = "cn.campuslink.app"
+        // NO课表 · OPPO 上架专属包名
+        applicationId = "com.nokebiao.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.5"
+        versionCode = 1
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 后端地址。模拟器访问宿主机用 10.0.2.2
@@ -62,10 +77,14 @@ val hasReleaseSigning = releaseStoreFile.isNotBlank() &&
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(releaseStoreFile)
+                val sf = releaseStoreFile
+                storeFile = if (File(sf).isAbsolute) File(sf) else rootProject.file(sf)
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                // 同时启用 v1 + v2：Android 7+ 走 v2 全包校验，部分商店后台检测工具仍用 jarsigner 查 v1
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }

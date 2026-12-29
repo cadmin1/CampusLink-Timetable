@@ -1620,6 +1620,22 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
 
     fun clearExportShare() = _state.update { it.copy(exportShare = null) }
 
+    /** 导出指定本地题库为 CSV / TXT 文本（在 IO 线程读取 Room 数据） */
+    suspend fun exportBankContent(bankId: String, format: String): String? = withContext(Dispatchers.IO) {
+        val bank = _state.value.banks.firstOrNull { it.bankId == bankId } ?: return@withContext null
+        val rows = app.database.quizQuestionDao().byBank(bankId, bank.ownerUserId)
+        val models = rows.map { it.toModel() }
+        if (format == "TXT") cn.campuslink.app.data.quiz.QuizExport.toTxt(models)
+        else cn.campuslink.app.data.quiz.QuizExport.toCsv(models)
+    }
+
+    /** 导出公共题库预览中已加载的题目（无需先加入我的题库） */
+    fun exportPublicPreviewContent(format: String): String {
+        val qs = _state.value.publicPreview?.questions.orEmpty()
+        return if (format == "TXT") cn.campuslink.app.data.quiz.QuizExport.toTxt(qs)
+        else cn.campuslink.app.data.quiz.QuizExport.toCsv(qs)
+    }
+
     fun setShareCode(code: String) {
         _state.update { it.copy(shareCode = code.uppercase(), shareError = null, shareSuccess = null) }
     }

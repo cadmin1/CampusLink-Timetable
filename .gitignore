@@ -1,4 +1,4 @@
-﻿# ---------- Android ----------
+# ---------- Android ----------
 app-android/.gradle/
 app-android/.kotlin/
 app-android/build/
@@ -56,3 +56,6 @@ local.properties.*
 # ---------- 签名文件（含密钥，绝不入库） ----------
 *.jks
 *.keystore
+# OPPO 上架专属签名文件（含密钥口令，绝不入库）
+oppo-keystore.properties
+oppo-keystore.jks

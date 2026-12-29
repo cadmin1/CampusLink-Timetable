@@ -1,4 +1,4 @@
-﻿package cn.campuslink.app.ui.screens
+package cn.campuslink.app.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -76,6 +77,7 @@ import cn.campuslink.app.ui.theme.AppSheet
 import cn.campuslink.app.ui.theme.AppSheetTitle
 import cn.campuslink.app.ui.theme.PsyIconBadge
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
@@ -982,90 +984,111 @@ fun QuizPublicBanksScreen(
 
     Column(Modifier.fillMaxSize().background(AppColor.page()).statusBarsPadding().navigationBarsPadding()) {
         AppTopBar(title = "公共题库", onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Tok.Space.page)) {
-            Spacer(Modifier.height(Tok.Space.sm))
-            // 搜索栏（带清除按钮，清除按钮保留足够点击区域）
-            AppField(
-                value = state.publicQuery,
-                onValueChange = { vm.setPublicQuery(it) },
-                label = "",
-                placeholder = "搜索题库名称 / 标签 / 简介",
-                trailing = {
-                    if (state.publicQuery.isNotEmpty()) {
-                        Box(
-                            Modifier
-                                .size(36.dp)
-                                .pressableClick(onClick = { vm.setPublicQuery("") }),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Cancel,
-                                contentDescription = "清除",
-                                tint = AppText.tertiary(),
-                                modifier = Modifier.size(20.dp),
-                            )
+        androidx.compose.foundation.lazy.LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = Tok.Space.page, end = Tok.Space.page, top = Tok.Space.sm, bottom = Tok.Space.xxl),
+        ) {
+            item(key = "search") {
+                AppField(
+                    value = state.publicQuery,
+                    onValueChange = { vm.setPublicQuery(it) },
+                    label = "",
+                    placeholder = "搜索题库名称 / 标签 / 简介",
+                    trailing = {
+                        if (state.publicQuery.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .pressableClick(onClick = { vm.setPublicQuery("") }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Cancel,
+                                    contentDescription = "清除",
+                                    tint = AppText.tertiary(),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
-                    }
-                },
-            )
-            Spacer(Modifier.height(Tok.Space.sm))
+                    },
+                )
+                Spacer(Modifier.height(Tok.Space.sm))
+            }
             // 搜索/刷新时保留已有列表，只在顶部显示细进度条
             if (state.publicLoading && state.publicBanks.isNotEmpty()) {
-                androidx.compose.material3.LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = AppColor.accent(),
-                    trackColor = AppColor.separator(),
-                )
-                Spacer(Modifier.height(Tok.Space.xs))
+                item(key = "progress") {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = AppColor.accent(),
+                        trackColor = AppColor.separator(),
+                    )
+                    Spacer(Modifier.height(Tok.Space.xs))
+                }
             }
             when {
                 state.publicError != null && state.publicBanks.isEmpty() -> {
-                    AppCallout(
-                        title = "加载失败",
-                        text = state.publicError ?: "",
-                        kind = CalloutKind.Error,
-                        action = {
-                            AppButton(
-                                "重试",
-                                onClick = { vm.loadPublicBanks() },
-                                kind = AppButtonKind.Secondary,
-                            )
-                        },
-                    )
+                    item(key = "error") {
+                        AppCallout(
+                            title = "加载失败",
+                            text = state.publicError ?: "",
+                            kind = CalloutKind.Error,
+                            action = {
+                                AppButton(
+                                    "重试",
+                                    onClick = { vm.loadPublicBanks() },
+                                    kind = AppButtonKind.Secondary,
+                                )
+                            },
+                        )
+                    }
                 }
                 state.publicLoading && state.publicBanks.isEmpty() -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            modifier = Modifier.width(16.dp),
-                            strokeWidth = 2.dp,
-                            color = AppColor.accent(),
-                        )
-                        Spacer(Modifier.width(Tok.Space.sm))
-                        Text("正在加载公共题库…", style = Tok.TypeScale.caption, color = AppText.secondary())
+                    item(key = "loading") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.width(16.dp),
+                                strokeWidth = 2.dp,
+                                color = AppColor.accent(),
+                            )
+                            Spacer(Modifier.width(Tok.Space.sm))
+                            Text("正在加载公共题库…", style = Tok.TypeScale.caption, color = AppText.secondary())
+                        }
                     }
                 }
                 state.publicBanks.isEmpty() -> {
-                    AppCallout(
-                        title = if (state.publicQuery.isBlank()) "公共题库还是空的" else "没有找到匹配的题库",
-                        text = if (state.publicQuery.isBlank()) {
-                            "公共题库由云端提供：在「我的题库」里把题库发布到公共题库后，其他人就能在这里搜到并加入自己的题库。"
-                        } else {
-                            "换个关键词试试，或清空搜索查看全部。"
-                        },
-                        kind = CalloutKind.Info,
-                    )
+                    item(key = "empty") {
+                        AppCallout(
+                            title = if (state.publicQuery.isBlank()) "公共题库还是空的" else "没有找到匹配的题库",
+                            text = if (state.publicQuery.isBlank()) {
+                                "公共题库由云端提供：在「我的题库」里把题库发布到公共题库后，其他人就能在这里搜到并加入自己的题库。"
+                            } else {
+                                "换个关键词试试，或清空搜索查看全部。"
+                            },
+                            kind = CalloutKind.Info,
+                        )
+                    }
                 }
                 else -> {
                     state.publicError?.let {
-                        AppCallout(text = "刷新失败：$it", kind = CalloutKind.Warning)
-                        Spacer(Modifier.height(Tok.Space.xs))
+                        item(key = "warn") {
+                            AppCallout(text = "刷新失败：$it", kind = CalloutKind.Warning)
+                            Spacer(Modifier.height(Tok.Space.xs))
+                        }
                     }
-                    val importedIds = vm.importedPublicBankIds()
-                    state.publicBanks.forEach { bank ->
+                    item(key = "count-header") {
+                        Text(
+                            "共 ${state.publicBanks.size} 个公共题库",
+                            style = Tok.TypeScale.caption,
+                            color = AppText.tertiary(),
+                            modifier = Modifier.padding(bottom = Tok.Space.sm, start = 2.dp),
+                        )
+                    }
+                    items(state.publicBanks, key = { it.bankId }) { bank ->
+                        val importedIds = vm.importedPublicBankIds()
                         PublicBankCard(
                             bank = bank,
                             imported = bank.bankId in importedIds,
-                            busy = state.importingPublicId != null,
+                            busy = state.importingPublicId == bank.bankId,
                             onPreview = { vm.previewPublicBank(bank.bankId) },
                             onImport = {
                                 vm.importPublicBank(bank.bankId) { newId ->
@@ -1074,15 +1097,14 @@ fun QuizPublicBanksScreen(
                             },
                         )
                     }
-                    Spacer(Modifier.height(Tok.Space.xl))
                 }
             }
         }
     }
 
-    // 题库预览弹窗：导入前可查看题干、选项、答案与解析
+    // 题库预览：新版底部弹层（搜索 / 题型筛选 / 答案显隐 / 导出 / 底部固定操作栏）
     state.publicPreview?.let { preview ->
-        PublicBankPreviewDialog(
+        PublicBankPreviewSheet(
             preview = preview,
             importing = state.importingPublicId == preview.bankId,
             onDismiss = { vm.dismissPublicPreview() },
@@ -1091,97 +1113,375 @@ fun QuizPublicBanksScreen(
                     if (newId != null) onImported(newId)
                 }
             },
+            onExport = { format -> vm.exportPublicPreviewContent(format) },
+            suggestedFileName = preview.name.ifBlank { "公共题库预览" },
         )
     }
 }
 
+/**
+ * 新版题库预览底部弹层。
+ *
+ * 相比原来的白卡小 Dialog：
+ * - 大圆角底部弹层（80% 屏高），看得清题目；底部操作栏固定在屏幕最下方，不被题目列表推走；
+ * - 顶部元信息行显示题数与加载状态；支持按题型筛选、关键词搜索题干/选项/答案；
+ * - 「显示答案」开关：默认展示答案（预览题库时用户就是要看内容），想自测可一键隐藏；
+ * - 每张题卡：题号 + 题型胶囊标签 + 题干 + 选项（正确选项浅绿高亮，隐藏答案时不标）+ 答案与解析区块；
+ * - 支持直接导出 CSV / TXT（不用先加入我的题库）。
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun PublicBankPreviewDialog(
+private fun PublicBankPreviewSheet(
     preview: PublicBankPreview,
     importing: Boolean,
     onDismiss: () -> Unit,
     onImport: () -> Unit,
+    onExport: (String) -> String,
+    suggestedFileName: String,
 ) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        AppCard {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(preview.name.ifBlank { "题库预览" }, style = Tok.TypeScale.title, color = AppText.primary())
-                if (!preview.description.isNullOrBlank()) {
-                    Spacer(Modifier.height(Tok.Space.xxs))
-                    Text(preview.description, style = Tok.TypeScale.caption, color = AppText.secondary())
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var typeFilter by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var showAnswers by remember { mutableStateOf(true) }
+    var exportMsg by remember { mutableStateOf<String?>(null) }
+    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) } // Pair(格式, 文件名)
+
+    fun writeExport(format: String, content: String, name: String, uri: android.net.Uri?) {
+        if (uri == null) return
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: error("无法打开输出流")
+            }.isSuccess
+            exportMsg = if (ok) "已导出「$name」" else "导出失败，请换个位置重试"
+        }
+    }
+
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        pendingExport?.let { (fmt, name) ->
+            writeExport(fmt, onExport(fmt), name, uri)
+        }
+        pendingExport = null
+    }
+    val txtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        pendingExport?.let { (fmt, name) ->
+            writeExport(fmt, onExport(fmt), name, uri)
+        }
+        pendingExport = null
+    }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = AppColor.raised(),
+    ) {
+        Column(
+            Modifier
+                .fillMaxHeight(0.88f)
+                .fillMaxWidth(),
+        ) {
+            // ---------- 顶部标题与元信息 ----------
+            Column(Modifier.fillMaxWidth().padding(horizontal = Tok.Space.page)) {
+                Text(
+                    preview.name.ifBlank { "题库预览" },
+                    style = Tok.TypeScale.title.copy(fontSize = 19.sp),
+                    color = AppText.primary(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                preview.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(desc, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(Tok.Space.sm))
+                // 统计行 + 显示答案开关
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            preview.loading -> "正在读取题目…"
+                            preview.error != null -> "加载失败"
+                            else -> "共 ${preview.questions.size} 题"
+                        },
+                        style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = AppText.secondary(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    // 显示/隐藏答案切换胶囊
+                    Box(
+                        Modifier
+                            .heightIn(min = 32.dp)
+                            .background(
+                                if (showAnswers) AppColor.accentSubtle() else AppColor.inset(),
+                                RoundedCornerShape(999.dp),
+                            )
+                            .pressableClick(onClick = { showAnswers = !showAnswers }, pressedScale = 0.95f)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (showAnswers) "隐藏答案" else "显示答案",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium),
+                            color = if (showAnswers) AppColor.accent() else AppText.secondary(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Tok.Space.sm))
+
+                // 搜索框（紧凑） + 题型筛选胶囊
+                AppField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = "",
+                    placeholder = "搜索题干 / 选项 / 答案",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(Tok.Space.xs))
+                val typeOptions = listOf(
+                    "" to "全部",
+                    QuizQuestion.SINGLE to "单选",
+                    QuizQuestion.MULTIPLE to "多选",
+                    QuizQuestion.TRUE_FALSE to "判断",
+                    QuizQuestion.BLANK to "填空",
+                    QuizQuestion.SHORT_ANSWER to "简答",
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                ) {
+                    typeOptions.forEach { (t, label) ->
+                        FilterPill(label, typeFilter == t) { typeFilter = t }
+                    }
+                }
+            }
+
+            // ---------- 中间可滚动题目列表 ----------
+            val filtered = preview.questions.filter { q ->
+                (typeFilter.isBlank() || q.type == typeFilter) &&
+                    (query.isBlank() || q.stem.contains(query, ignoreCase = true) ||
+                        q.answers.joinToString("").contains(query, ignoreCase = true) ||
+                        q.options.any { it.text.contains(query, ignoreCase = true) })
+            }
+
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     preview.loading -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             androidx.compose.material3.CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.5.dp,
                                 color = AppColor.accent(),
                             )
-                            Spacer(Modifier.width(Tok.Space.sm))
-                            Text("正在加载题目…", style = Tok.TypeScale.caption, color = AppText.secondary())
+                            Spacer(Modifier.height(Tok.Space.sm))
+                            Text("正在加载题目内容…", style = Tok.TypeScale.caption, color = AppText.secondary())
                         }
                     }
                     preview.error != null -> {
-                        AppCallout(text = preview.error, kind = CalloutKind.Error)
+                        Column(Modifier.fillMaxSize().padding(Tok.Space.page), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            AppCallout(text = preview.error, kind = CalloutKind.Error)
+                        }
                     }
-                    preview.questions.isEmpty() -> {
-                        AppCallout(text = "这个题库里还没有题目", kind = CalloutKind.Info)
+                    filtered.isEmpty() -> {
+                        Column(Modifier.fillMaxSize().padding(Tok.Space.page), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text(
+                                if (preview.questions.isEmpty()) "这个题库里还没有题目" else "没有匹配筛选条件的题目",
+                                style = Tok.TypeScale.callout,
+                                color = AppText.secondary(),
+                            )
+                        }
                     }
                     else -> {
-                        Text(
-                            "共 ${preview.questions.size} 题 · 预览前 ${preview.questions.size.coerceAtMost(5)} 题",
-                            style = Tok.TypeScale.caption,
-                            color = AppText.secondary(),
-                        )
-                        preview.questions.take(5).forEachIndexed { i, q ->
-                            Spacer(Modifier.height(Tok.Space.xs))
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(AppColor.inset().copy(alpha = 0.6f), Tok.Radii.smShape)
-                                    .padding(Tok.Space.sm),
-                            ) {
-                                Text(
-                                    "${i + 1}. [${quizTypeLabel(q.type)}] ${q.stem}",
-                                    style = Tok.TypeScale.callout,
-                                    color = AppText.primary(),
-                                )
-                                QuizQuestionImages(q.images)
-                                QuizQuestionImages(q.answerImages)
-                                if (q.options.isNotEmpty()) {
-                                    Text(
-                                        q.options.joinToString("\n") { "${it.id}. ${it.text}" },
-                                        style = Tok.TypeScale.caption,
-                                        color = AppText.secondary(),
-                                    )
-                                }
-                                Text(
-                                    "答案：${q.answers.joinToString(" / ").ifBlank { "暂无标准答案" }}",
-                                    style = Tok.TypeScale.caption,
-                                    color = if (q.answers.none { it.isNotBlank() }) AppColor.warning() else AppText.secondary(),
-                                )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = Tok.Space.page, vertical = Tok.Space.xs),
+                            verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                        ) {
+                            itemsIndexed(filtered, key = { _, q -> q.questionId }) { i, q ->
+                                val realNo = preview.questions.indexOfFirst { it.questionId == q.questionId }.let { idx -> if (idx >= 0) idx + 1 else i + 1 }
+                                PreviewQuestionCard(index = realNo, q = q, showAnswers = showAnswers)
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(Tok.Space.md))
-                if (preview.alreadyImported) {
-                    AppCallout(text = "该题库已在你的题库中，无需重复导入。", kind = CalloutKind.Info)
-                    Spacer(Modifier.height(Tok.Space.sm))
-                    AppButton("关闭", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), modifier = Modifier.fillMaxWidth()) {
-                        AppButton("关闭", onClick = onDismiss, kind = AppButtonKind.Text, modifier = Modifier.weight(1f))
+            }
+
+            // ---------- 底部固定操作栏 ----------
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(AppColor.raised())
+                    .padding(horizontal = Tok.Space.page, vertical = Tok.Space.sm)
+                    .navigationBarsPadding(),
+            ) {
+                exportMsg?.let {
+                    Text(it, style = Tok.TypeScale.caption, color = AppColor.success(), modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 导出 CSV / TXT（紧凑胶囊按钮，固定宽度）
+                    Box(
+                        Modifier
+                            .heightIn(min = 44.dp)
+                            .widthIn(min = 86.dp)
+                            .background(AppColor.inset(), Tok.Radii.mdShape)
+                            .pressableClick(
+                                onClick = {
+                                    if (preview.questions.isNotEmpty()) {
+                                        val fn = cn.campuslink.app.data.quiz.QuizExport.safeFileName(suggestedFileName, "csv")
+                                        pendingExport = "CSV" to fn
+                                        csvLauncher.launch(fn)
+                                    }
+                                },
+                                enabled = preview.questions.isNotEmpty(),
+                                pressedScale = 0.96f,
+                            )
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "导出 CSV",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (preview.questions.isNotEmpty()) AppText.secondary() else AppText.tertiary(),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .heightIn(min = 44.dp)
+                            .widthIn(min = 82.dp)
+                            .background(AppColor.inset(), Tok.Radii.mdShape)
+                            .pressableClick(
+                                onClick = {
+                                    if (preview.questions.isNotEmpty()) {
+                                        val fn = cn.campuslink.app.data.quiz.QuizExport.safeFileName(suggestedFileName, "txt")
+                                        pendingExport = "TXT" to fn
+                                        txtLauncher.launch(fn)
+                                    }
+                                },
+                                enabled = preview.questions.isNotEmpty(),
+                                pressedScale = 0.96f,
+                            )
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "导出 TXT",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (preview.questions.isNotEmpty()) AppText.secondary() else AppText.tertiary(),
+                        )
+                    }
+                    if (preview.alreadyImported) {
                         AppButton(
-                            "加入我的题库",
+                            text = "已在题库中",
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f),
+                            kind = AppButtonKind.Secondary,
+                        )
+                    } else {
+                        AppButton(
+                            text = "加入我的题库",
                             onClick = onImport,
                             enabled = !preview.loading && !importing && preview.questions.isNotEmpty(),
                             loading = importing,
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 预览列表里的单道题卡片：排版清爽，正确选项高亮，答案与解析独立区块 */
+@Composable
+private fun PreviewQuestionCard(index: Int, q: QuizQuestionModel, showAnswers: Boolean) {
+    val answerSet = q.answers.map { it.trim().uppercase() }.toSet()
+    Surface(
+        shape = Tok.Radii.mdShape,
+        color = AppColor.surface(),
+        border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(Tok.Space.md)) {
+            // 题号 + 题型胶囊
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$index",
+                    style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Bold),
+                    color = AppColor.accent(),
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier
+                        .background(AppColor.accentSubtle(), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(quizTypeLabel(q.type), style = Tok.TypeScale.micro, color = AppColor.accent())
+                }
+                Spacer(Modifier.weight(1f))
+                if (q.answers.none { it.isNotBlank() }) {
+                    Text("暂无标准答案", style = Tok.TypeScale.micro, color = AppColor.warning())
+                }
+            }
+            Spacer(Modifier.height(Tok.Space.xs))
+            Text(q.stem, style = Tok.TypeScale.body, color = AppText.primary())
+            QuizQuestionImages(q.images)
+
+            if (q.options.isNotEmpty()) {
+                Spacer(Modifier.height(Tok.Space.sm))
+                q.options.forEach { opt ->
+                    val isCorrect = showAnswers && answerSet.contains(opt.id.trim().uppercase())
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .background(
+                                if (isCorrect) AppColor.success().copy(alpha = 0.09f) else Color.Transparent,
+                                RoundedCornerShape(8.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            opt.id,
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isCorrect) AppColor.success() else AppText.secondary(),
+                            modifier = Modifier.width(22.dp),
+                        )
+                        Text(
+                            opt.text,
+                            style = Tok.TypeScale.callout,
+                            color = if (isCorrect) AppText.primary() else AppText.secondary(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (showAnswers && q.answers.any { it.isNotBlank() } || (showAnswers && q.answerImages.isNotEmpty())) {
+                Spacer(Modifier.height(Tok.Space.sm))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(AppColor.success().copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = Tok.Space.sm, vertical = Tok.Space.sm - 2.dp),
+                ) {
+                    if (q.answers.any { it.isNotBlank() }) {
+                        Text(
+                            "答案：${studyAnswerText(q)}",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Medium),
+                            color = AppColor.success(),
+                        )
+                    }
+                    if (!q.analysis.isNullOrBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text("解析：${q.analysis}", style = Tok.TypeScale.caption, color = AppText.secondary())
+                    }
+                    QuizQuestionImages(q.answerImages)
                 }
             }
         }
@@ -1196,51 +1496,139 @@ private fun PublicBankCard(
     onPreview: () -> Unit,
     onImport: () -> Unit,
 ) {
-    Column(Modifier.padding(bottom = Tok.Space.xs)) {
-        AppCard(contentPadding = Tok.Space.md) {
-            Column(Modifier.fillMaxWidth().pressableClick(onClick = onPreview)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+    // 为什么重排：
+    // 1. 原卡片右侧放 AppButton("加入题库", kind = Secondary)，AppButton 内部 fillMaxWidth()
+    //    把 Row 宽度吃光，把左边 weight(1f) 的题库名称挤成 0 宽 —— 标题直接看不见（实测）。
+    // 2. 「加入题库」改用固定宽度紧凑小胶囊按钮（82dp × 36dp，14sp SemiBold），
+    //    点击区域独立、触控舒适，标题在剩余宽度完整显示。
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = Tok.Space.sm),
+        shape = Tok.Radii.lgShape,
+        color = AppColor.surface(),
+        border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.6f)),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .pressableClick(onClick = onPreview, pressedScale = 0.99f)
+                .padding(horizontal = Tok.Space.lg, vertical = Tok.Space.md),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        bank.name,
+                        style = Tok.TypeScale.headline.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                        color = AppText.primary(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            bank.name,
-                            style = Tok.TypeScale.body,
-                            color = AppText.primary(),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            "${bank.questionCount} 题",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = AppColor.accent(),
                         )
-                        Text(
-                            "${bank.questionCount} 题" +
-                                (bank.description?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                            style = Tok.TypeScale.caption,
-                            color = AppText.secondary(),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.width(Tok.Space.sm))
-                    if (imported) {
-                        AppChip("已加入", color = AppColor.success())
-                    } else {
-                        AppButton(
-                            "加入题库",
-                            onClick = onImport,
-                            enabled = !busy,
-                            kind = AppButtonKind.Secondary,
-                        )
-                    }
-                }
-                if (bank.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(Tok.Space.xs))
-                    Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.xs)) {
-                        bank.tags.take(4).forEach { tag ->
-                            AppChip(tag)
+                        bank.updatedAt?.let { u ->
+                            val datePart = u.take(10)
+                            if (datePart.length == 10) {
+                                Text(
+                                    "  ·  更新 $datePart",
+                                    style = Tok.TypeScale.caption,
+                                    color = AppText.tertiary(),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(Tok.Space.xxs))
-                Text("点击查看题目预览 ›", style = Tok.TypeScale.caption, color = AppColor.accent())
+                Spacer(Modifier.width(Tok.Space.md))
+                if (imported) {
+                    Box(
+                        Modifier
+                            .heightIn(min = 32.dp)
+                            .widthIn(min = 68.dp)
+                            .background(AppColor.success().copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "已加入",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = AppColor.success(),
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .heightIn(min = 36.dp)
+                            .widthIn(min = 86.dp)
+                            .background(
+                                if (busy) AppColor.inset() else AppColor.accentSubtle(),
+                                RoundedCornerShape(999.dp),
+                            )
+                            .pressableClick(
+                                onClick = onImport,
+                                enabled = !busy,
+                                pressedScale = 0.95f,
+                            )
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "加入题库",
+                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (busy) AppText.tertiary() else AppColor.accent(),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
+
+            bank.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                Spacer(Modifier.height(Tok.Space.xs))
+                Text(
+                    desc,
+                    style = Tok.TypeScale.caption,
+                    color = AppText.secondary(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // 过滤掉长得像内部 ID 的标签（如 ID-406237273），最多展示 3 个，避免一排标签拥挤
+            val cleanTags = bank.tags.filter { !it.startsWith("ID-", ignoreCase = true) && it.isNotBlank() }.take(3)
+            if (cleanTags.isNotEmpty()) {
+                Spacer(Modifier.height(Tok.Space.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cleanTags.forEach { tag ->
+                        Box(
+                            Modifier
+                                .background(AppColor.inset(), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                tag,
+                                style = Tok.TypeScale.micro.copy(fontSize = 10.sp),
+                                color = AppText.secondary(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 92.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(Tok.Space.xs))
+            Text(
+                "点击卡片预览题目 ›",
+                style = Tok.TypeScale.caption.copy(fontSize = 11.sp),
+                color = AppText.tertiary(),
+            )
         }
     }
 }
@@ -1597,6 +1985,7 @@ fun QuizBankDetailScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val bank = state.banks.firstOrNull { it.bankId == bankId }
     var list by remember { mutableStateOf(listOf<QuizQuestion>()) }
+    var exportDialogOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(bankId, state.owner, bank?.ownerUserId) {
         val questionOwner = bank?.ownerUserId ?: state.owner
@@ -1633,6 +2022,7 @@ fun QuizBankDetailScreen(
                 ) {
                     AppButton("导入题目", onClick = onOpenImport, kind = AppButtonKind.Text)
                     AppButton("学习模式", onClick = onStartStudy, kind = AppButtonKind.Text)
+                    AppButton("导出题库", onClick = { exportDialogOpen = true }, kind = AppButtonKind.Text, enabled = list.isNotEmpty())
                 }
                 Spacer(Modifier.height(Tok.Space.md))
                 Text("题目列表（${list.size}）", style = Tok.TypeScale.headline, color = AppText.primary())
@@ -1677,6 +2067,14 @@ fun QuizBankDetailScreen(
                 }
             }
         }
+    }
+
+    if (exportDialogOpen && bank != null) {
+        LocalBankExportDialog(
+            bankName = bank.name,
+            loadContent = { fmt -> vm.exportBankContent(bankId, fmt) ?: "" },
+            onDismiss = { exportDialogOpen = false },
+        )
     }
 }
 
@@ -2407,4 +2805,78 @@ fun QuizEditorScreen(
             )
         }
     }
+}
+
+
+/** 本地题库导出弹窗：选 CSV 或 TXT 保存到本机（通过系统文件选择器） */
+@Composable
+private fun LocalBankExportDialog(
+    bankName: String,
+    loadContent: suspend (String) -> String,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<String?>(null) }
+
+    fun saveWith(fmt: String, uri: android.net.Uri?) {
+        if (uri == null) return
+        busy = true
+        scope.launch {
+            val content = loadContent(fmt)
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                    } ?: error("无法打开输出流")
+                }.isSuccess
+            }
+            busy = false
+            msg = if (ok) "导出成功，可在文件管理 / 下载目录查看" else "导出失败，请换个位置重试"
+        }
+    }
+
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        saveWith("CSV", uri)
+    }
+    val txtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        saveWith("TXT", uri)
+    }
+
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导出题库") },
+        text = {
+            Column {
+                Text("导出「$bankName」，导出的文件可以直接重新导入本应用。", style = Tok.TypeScale.body, color = AppText.secondary())
+                msg?.let {
+                    Spacer(Modifier.height(Tok.Space.sm))
+                    Text(it, style = Tok.TypeScale.caption, color = if (it.startsWith("导出成功")) AppColor.success() else AppColor.danger())
+                }
+                Spacer(Modifier.height(Tok.Space.md))
+                AppButton(
+                    text = "导出 CSV（Excel 可打开）",
+                    onClick = {
+                        if (!busy) csvLauncher.launch(cn.campuslink.app.data.quiz.QuizExport.safeFileName(bankName, "csv"))
+                    },
+                    kind = AppButtonKind.Primary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(Tok.Space.xs))
+                AppButton(
+                    text = "导出 TXT（纯文本题目）",
+                    onClick = {
+                        if (!busy) txtLauncher.launch(cn.campuslink.app.data.quiz.QuizExport.safeFileName(bankName, "txt"))
+                    },
+                    kind = AppButtonKind.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            AppButton("关闭", onClick = onDismiss, kind = AppButtonKind.Text)
+        },
+    )
 }
