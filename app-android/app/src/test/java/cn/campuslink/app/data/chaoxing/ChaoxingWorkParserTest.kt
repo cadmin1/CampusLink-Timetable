@@ -376,6 +376,51 @@ void Reverse(int *a, int n) {
     }
 
     @Test
+    fun `考试回顾页Cy_TItle带fl clearfix的题干不会丢`() {
+        // 真实结构：reVersionPaperMarkContentNew 考试回顾页
+        // 题干 div 本身也带 fl class，但里面没有题号 <i>；分值在右侧 span.fr
+        val html = """
+            <div class="Cy_TItle1"><h2>一、单选题（题数：2，共 4.0 分）</h2></div>
+            <div class="TiMu" style="position:relative">
+              <div class="Cy_TItle clearfix">
+                <i class="fl">1</i>
+                <div class="fl clearfix" style="line-height: 35px; font-size: 14px;">灭火及逃生注意事项中错误的是（2.0分）</div>
+                <span class="fr col9"><i class="font18 fb">2.0</i>&nbsp;分</span>
+              </div>
+              <ul class="Cy_ulTop">
+                <li><i class="fl">A、</i><div class="clearfix"><a href="javascript:void(0);">若火势较小,可使用灭火器灭火</a></div></li>
+                <li><i class="fl">B、</i><div class="clearfix"><a href="javascript:void(0);">火势较大,火势蔓延,需等待消防人员救护</a></div></li>
+                <li><i class="fl">C、</i><div class="clearfix"><a href="javascript:void(0);">若无法逃离,进入相对安全的房间避难</a></div></li>
+              </ul>
+              <div class="Py_answer clearfix">
+                <span>正确答案： B </span><span>我的答案：B</span>
+              </div>
+            </div>
+            <div class="TiMu" style="position:relative">
+              <div class="Cy_TItle clearfix">
+                <i class="fl">2</i>
+                <div class="fl clearfix" style="line-height: 35px; font-size: 14px;">关于面罩的使用注意事项，以下错误的是:( )（2.0分）</div>
+                <span class="fr col9"><i class="font18 fb">2.0</i>&nbsp;分</span>
+              </div>
+              <ul class="Cy_ulTop">
+                <li><i class="fl">A、</i><div class="clearfix"><a href="javascript:void(0);">佩戴前应检查面罩气密性</a></div></li>
+                <li><i class="fl">B、</i><div class="clearfix"><a href="javascript:void(0);">可以戴着手套调整面罩</a></div></li>
+              </ul>
+              <div class="Py_answer clearfix">
+                <span>正确答案： A </span><span>我的答案：A</span>
+              </div>
+            </div>
+        """.trimIndent()
+        val qs = ChaoxingWorkParser.parseDetail(html).questions
+        assertEquals(2, qs.size)
+        assertEquals("灭火及逃生注意事项中错误的是", qs[0].stem)
+        assertEquals(listOf("A", "B", "C"), qs[0].options.map { it.label })
+        assertEquals(listOf("B"), qs[0].answers)
+        assertEquals("关于面罩的使用注意事项，以下错误的是:( )", qs[1].stem)
+        assertEquals(listOf("A"), qs[1].answers)
+    }
+
+    @Test
     fun `空页面和损坏页面不抛异常`() {
         assertEquals(0, ChaoxingWorkParser.parseDetail("").questions.size)
         assertEquals(0, ChaoxingWorkParser.parseDetail("<html><body><div class=\"questionLi\">").questions.size)

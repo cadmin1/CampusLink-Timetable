@@ -28,6 +28,8 @@ import org.jsoup.nodes.TextNode
 object ChaoxingWorkParser {
 
     private val TYPE_IN_PAREN = Regex("""[（(]\s*(单选题|多选题|判断题|填空题|简答题|论述题|程序题|名词解释题|计算题|材料题|其他)\s*(?:[,，][^)）]*)?[)）]""")
+    /** 只包含题型标签（如 "(单选题)"）的文本，不是题干 */
+    private val TYPE_ONLY = Regex("""^\s*[（(]?\s*(?:单选题|多选题|判断题|填空题|简答题|论述题|程序题|名词解释题|计算题|材料题|其他)(?:[,，]\s*\d+(?:\.\d+)?\s*分)?\s*[)）]?\s*$""")
     private val QUESTION_NUMBER_PREFIX = Regex("""^\s*\d{1,4}\s*[.、．)）]\s*""")
     private val TRAILING_TYPE_LINE = Regex("""(?m)^\s*[（(]\s*(?:单选题|多选题|判断题|填空题|简答题|论述题|程序题|名词解释题|其他)\s*[)）]\s*$""")
     private val OPTION_PREFIX = Regex("""^\s*([A-Ha-h])\s*[.、．:：)）]\s*(.*)$""", RegexOption.DOT_MATCHES_ALL)
@@ -210,17 +212,37 @@ object ChaoxingWorkParser {
      *  <div class="clearfix font-cxsecret">题干…</div></div>`
      * 早先用 `div.clearfix > div:first-of-type` 直接取第一个 div，选中了题号 div.fl，
      * 题干被清洗成空字符串。这里优先明确的题干容器，再在 clearfix 容器里跳过题号 div。
+     *
+     * 考试回顾页（reVersionPaperMarkContentNew）还有一种结构：
+     * `<div class="Cy_TItle clearfix"><i class="fl">1</i>
+     *  <div class="fl clearfix" style="...">题干（2.0分）</div>
+     *  <span class="fr col9">2.0 分</span></div>`
+     * 题干 div 本身也带 `fl` class，但里面没有题号 `<i>`。
+     * 所以判断「题号 div」不能只看 `fl` class，而应看它是否含 `<i>` 题号/题型标记。
      */
     private fun stemBodyElement(h3: Element): Element? {
         h3.selectFirst(".Zy_TItle_p")?.let { return it }
         h3.selectFirst("div.clearfix.font-cxsecret")?.let { return it }
         h3.selectFirst("div.clearfix.fontLabel")?.let { return it }
+        // 先找直接子节点里「非题号、非选项、无 i 标记」的 div（覆盖 fl clearfix 题干）
+        for (child in h3.children()) {
+            if (child.tagName() != "div") continue
+            if (child.hasClass("num_option")) continue
+            if (child.selectFirst("i") != null) continue
+            val text = normalizeInline(child.text())
+            // 纯题型标签 div（如 "<div class='fl'><span>(单选题)</span></div>"）文本以括号包题型，跳过
+            if (text.isEmpty()) continue
+            if (TYPE_ONLY.matches(text)) continue
+            return child
+        }
+        // 再在嵌套的 clearfix 容器里找
         for (wrap in h3.select("div.clearfix, div.Cy_TItle_p")) {
             val body = wrap.children().firstOrNull { child ->
                 child.tagName() == "div" &&
-                    !child.hasClass("fl") &&
                     !child.hasClass("num_option") &&
-                    child.selectFirst("i") == null
+                    child.selectFirst("i") == null &&
+                    normalizeInline(child.text()).isNotEmpty() &&
+                    !TYPE_ONLY.matches(normalizeInline(child.text()))
             }
             if (body != null) return body
         }

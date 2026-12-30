@@ -206,9 +206,11 @@ class ChaoxingBankGenerator(
             val isNew = existingBank == null
             val description = buildDescription(task, page.detail.title, questions.size)
             val bank = if (existingBank != null) {
+                val oldDesc = existingBank.description?.takeIf { it.isNotBlank() }
                 existingBank.copy(
                     name = existingBank.name,
-                    description = existingBank.description?.takeIf { it.isNotBlank() } ?: description,
+                    // 自动生成的描述（「由学习通…共 N 题」）每次同步刷新题数；用户自己改过的描述保留
+                    description = if (oldDesc == null || oldDesc.startsWith("由学习通")) description else oldDesc,
                     boundCourseName = existingBank.boundCourseName?.takeIf { it.isNotBlank() } ?: task.courseName,
                     sourceUrl = task.detailUrl ?: existingBank.sourceUrl,
                     updatedAt = now,
