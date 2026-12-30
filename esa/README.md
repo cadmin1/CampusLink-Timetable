@@ -146,6 +146,38 @@ node scripts/seed-public-bank.mjs \
 登录失败 5 次会按来源 IP 锁定 15 分钟。未配置 `ADMIN_PASSWORD` 时管理页仍可打开，
 但登录接口返回 503，不会影响 App 的任何功能。
 
+### 题库网页端（/quiz）
+
+访问 `https://api.example.edu/quiz` 即可打开与 NO课表 App 联动的网页题库端（手机/桌面自适应，支持浅色/深色）。
+网页端与 App 共用同一个账号体系和同一份云端数据（`data/{uid}/quiz_*.json`，字段与 App 的
+PostgREST 行完全一致），所以：
+
+- 在 App 里生成/导入的题库，网页端刷新就能看到；网页端的作答、错题、收藏、练习记录 App 同步后也能看到；
+- 账号就是 App 里的用户名/邮箱 + 密码（用户名自动映射到 `@users.campuslink.app`）；
+- 登录态是 HMAC 签名的 HttpOnly Cookie（7 天）；退出登录会让账号令牌版本 +1，App 与网页同时下线。
+
+网页端功能：我的题库列表、题库详情（搜索/题型筛选/答案展开）、顺序/随机练习（单选/判断点选即判，
+多选/填空/简答提交后判）、简答自评、错题本（连续答对 2 次自动掌握，可手动标记掌握）、收藏、
+公共题库浏览/预览/导入副本、练习记录、公开/私有切换。
+
+接口（都走 Cookie 会话，未登录返回 401；除 `/quiz` 页面外不要求 apikey）：
+
+- `GET /quiz`：网页端页面
+- `POST /quiz/api/login` / `POST /quiz/api/signup` / `POST /quiz/api/logout`
+- `GET /quiz/api/state`：我的题库列表 + 错题/收藏计数
+- `GET /quiz/api/bank?bank_id=`：题库详情 + 题目列表
+- `POST /quiz/api/practice`：`{ kind: "answer" | "session" | "wrong", ... }` 单表写入
+- `GET /quiz/api/sessions`、`GET /quiz/api/wrong-list`、`GET /quiz/api/favorites`
+- `POST /quiz/api/wrong`（标记掌握）、`POST /quiz/api/favorite`（收藏/取消）
+- `POST /quiz/api/bank/visibility`：公开/私有切换
+- `GET /quiz/api/public?q=&bank_id=`、`POST /quiz/api/public`（`phase: "bank" | "questions"` 两段式导入）
+
+> 子请求预算：每个接口控制在 authUser(1) + 读/写 ≤3 次 OSS 访问内；公共题库导入拆成两段，
+> 每段 ≤3 个子请求，符合 ESA 边缘函数 4 个子请求上限。
+
+本地测试：`node esa/test/quiz-web-test.mjs`（协议级，56 项）；`node esa/test/local-server.mjs 8791`
+可把函数包成真实 HTTP 服务在浏览器里打开 `http://127.0.0.1:8791/quiz` 调试。
+
 ### AI 对话代理
 
 `POST /ai/v1/chat` 是 OpenAI 兼容的转发，key 只存在于边缘函数里，绝不下发到 App：

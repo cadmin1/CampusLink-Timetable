@@ -1,0 +1,492 @@
+const QUIZ_WEB_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>NO课表 · 题库</title>
+<style>
+:root{
+  --bg:#f4f6fb;--surface:#ffffff;--inset:#eceff6;--text:#162033;--text2:#424e64;--text3:#6b7487;
+  --line:#dfe3ec;--accent:#3157d5;--accent-ink:#ffffff;--accent-soft:#e8edff;
+  --ok:#12805c;--ok-soft:#e2f3ec;--warn:#b45309;--warn-soft:#fdf0e1;--bad:#b3261e;--bad-soft:#fbe7e5;
+  --radius:16px;--radius-sm:12px;--radius-pill:999px;
+  --font:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Segoe UI",system-ui,-apple-system,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e1220;--surface:#171c2e;--inset:#252c42;--text:#e8ecf5;--text2:#bec8dc;--text3:#8f9ab0;
+    --line:#2c3450;--accent:#9bb8ff;--accent-ink:#0e1220;--accent-soft:#1b2a4d;
+    --ok:#5eead4;--ok-soft:#123a35;--warn:#ffb95c;--warn-soft:#3a2a12;--bad:#f2b8b5;--bad-soft:#3d1a18}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.hidden{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+h1,h2,h3{text-wrap:balance;margin:0}
+p{text-wrap:pretty;margin:0}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- 顶栏 ---------- */
+.topbar{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+.topbar-in{max-width:920px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:10px 16px;min-height:56px}
+.brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.brand-mark{width:34px;height:34px;border-radius:10px;background:var(--accent);display:grid;place-items:center;flex:none}
+.brand-mark svg{width:19px;height:19px;fill:none;stroke:var(--accent-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.brand-name{font-size:17px;font-weight:600;white-space:nowrap}
+.brand-sub{font-size:12px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .who{font-size:12px;color:var(--text2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- 通用控件 ---------- */
+.icon-btn{width:44px;height:44px;border:0;border-radius:12px;background:transparent;display:grid;place-items:center;color:var(--text2);flex:none}
+.icon-btn:hover{background:var(--inset)}
+.icon-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon-btn.active{color:var(--accent)}
+.icon-btn.active svg{fill:currentColor}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;border:0;border-radius:12px;font-size:15px;font-weight:600;line-height:1.3;white-space:nowrap;transition:opacity .12s ease-out}
+.btn:active{opacity:.82}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.btn-secondary{background:var(--accent-soft);color:var(--accent)}
+.btn-ghost{background:transparent;color:var(--accent);font-weight:500;padding:8px 10px}
+.btn-danger{background:var(--bad-soft);color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-sm{min-height:36px;padding:6px 12px;font-size:13px;border-radius:10px;font-weight:600}
+.btn-block{width:100%}
+.chip{display:inline-flex;align-items:center;min-height:30px;padding:4px 11px;border:0;border-radius:999px;background:var(--inset);color:var(--text2);font-size:12px;font-weight:500;white-space:nowrap}
+.chip.on{background:var(--accent);color:var(--accent-ink)}
+.chip.soft{background:var(--accent-soft);color:var(--accent)}
+.field{width:100%;min-height:48px;padding:10px 14px;border:1px solid transparent;border-radius:12px;background:var(--inset);color:var(--text);font-size:15px;outline:none}
+.field::placeholder{color:var(--text3)}
+.field:focus{border-color:var(--accent);background:var(--surface)}
+.field-label{display:block;font-size:12px;font-weight:600;color:var(--text2);margin:0 0 6px 2px}
+.field-err{font-size:12px;color:var(--bad);margin:6px 0 0 2px}
+.search-wrap{position:relative}
+.search-wrap svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:18px;height:18px;fill:none;stroke:var(--text3);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.search-wrap .field{padding-left:40px}
+.callout{border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.55;background:var(--accent-soft);color:var(--text2)}
+.callout.warn{background:var(--warn-soft);color:var(--warn)}
+.callout.bad{background:var(--bad-soft);color:var(--bad)}
+.callout.ok{background:var(--ok-soft);color:var(--ok)}
+.callout strong{font-weight:600}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.muted{color:var(--text3)}
+.small{font-size:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+
+/* ---------- 布局 ---------- */
+main{max-width:920px;margin:0 auto;padding:16px 16px calc(96px + env(safe-area-inset-bottom))}
+.section-title{font-size:13px;font-weight:600;color:var(--text3);margin:20px 2px 8px}
+.section-title:first-child{margin-top:4px}
+.empty{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:44px 20px}
+.empty svg{width:44px;height:44px;fill:none;stroke:var(--text3);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.empty h3{font-size:17px;font-weight:600}
+.empty p{font-size:14px;color:var(--text2);max-width:340px}
+
+/* ---------- 登录 ---------- */
+.auth{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.auth-box{width:100%;max-width:420px}
+.auth-head{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.auth-head .brand-mark{width:52px;height:52px;border-radius:15px}
+.auth-head .brand-mark svg{width:28px;height:28px}
+.auth-head h1{font-size:24px;font-weight:700;line-height:1.25}
+.auth-head p{font-size:14px;color:var(--text2);margin-top:2px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--inset);margin-bottom:16px}
+.seg button{flex:1;min-height:40px;border:0;border-radius:10px;background:transparent;font-size:14px;font-weight:500;color:var(--text2)}
+.seg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.auth-form{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:14px}
+.auth-foot{margin-top:16px;text-align:center;font-size:12px;color:var(--text3)}
+
+/* ---------- 首页 ---------- */
+.hero{background:var(--accent);color:var(--accent-ink);border-radius:20px;padding:18px 18px 16px}
+.hero-stats{display:flex;align-items:stretch}
+.hero-stat{flex:1;text-align:center;min-width:0}
+.hero-stat .v{font-size:26px;font-weight:700;line-height:1.2}
+.hero-stat .v small{font-size:12px;font-weight:500;opacity:.85;margin-left:2px}
+.hero-stat .l{font-size:12px;opacity:.88;margin-top:2px}
+.hero-div{width:1px;background:currentColor;opacity:.22;margin:4px 0}
+.quick-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.quick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:64px;padding:8px 4px;border:0;border-radius:14px;background:var(--surface);color:var(--text)}
+.quick:hover{background:var(--inset)}
+.quick svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.quick .t{font-size:12px;font-weight:600;line-height:1.3}
+.quick .s{font-size:11px;color:var(--text3);line-height:1.3;white-space:nowrap}
+.quick.warn svg{color:var(--warn)}
+.quick.ok svg{color:var(--ok)}
+.quick.acc svg{color:var(--accent)}
+
+.bank-card{display:flex;align-items:center;gap:12px;width:100%;padding:14px 14px 14px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);text-align:left;overflow:hidden}
+.bank-card:hover{border-color:var(--accent)}
+.bank-bar{width:4px;align-self:stretch;border-radius:0 999px 999px 0;flex:none}
+.bank-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.bank-name{font-size:15px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.bank-meta{font-size:12px;color:var(--text2);display:flex;gap:8px;flex-wrap:wrap}
+.bank-meta .pub{color:var(--warn)}
+.bank-course{font-size:12px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bank-actions{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.bank-actions .row{flex-wrap:nowrap}
+
+/* ---------- 详情/练习 ---------- */
+.backbar{display:flex;align-items:center;gap:4px;margin:-6px 0 8px -8px}
+.backbar h2{font-size:17px;font-weight:600;line-height:1.35;flex:1;min-width:0}
+.detail-head{display:flex;flex-direction:column;gap:8px}
+.detail-title{font-size:20px;font-weight:700;line-height:1.3}
+.detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.type-pills{display:flex;gap:6px;flex-wrap:wrap}
+.q-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.q-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.q-no{font-size:12px;font-weight:700;color:var(--accent)}
+.q-type{font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+.q-flag{margin-left:auto;display:flex;gap:2px}
+.q-flag .icon-btn{width:36px;height:36px;border-radius:10px}
+.q-flag .icon-btn svg{width:18px;height:18px}
+.q-stem{font-size:15px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.q-options{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.q-opt{display:flex;gap:8px;padding:7px 10px;border-radius:10px;font-size:14px;line-height:1.5;background:transparent;color:var(--text2)}
+.q-opt b{color:var(--text2);font-weight:600;flex:none;width:18px}
+.q-opt.ok{background:var(--ok-soft);color:var(--ok)}
+.q-opt.ok b{color:var(--ok)}
+.q-answer{margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--ok-soft);color:var(--ok);font-size:13px;font-weight:500}
+.q-answer.blank{background:var(--warn-soft);color:var(--warn)}
+.q-analysis{margin-top:8px;font-size:13px;color:var(--text2);white-space:pre-wrap}
+.q-img{display:block;max-width:100%;border-radius:10px;margin-top:8px}
+
+/* ---------- 练习 ---------- */
+.practice-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.progress{flex:1;height:6px;border-radius:999px;background:var(--inset);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .18s ease-out}
+.practice-card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px}
+.opt{display:flex;align-items:flex-start;gap:10px;width:100%;padding:12px 14px;margin-top:8px;border:1.5px solid transparent;border-radius:14px;background:var(--inset);text-align:left;font-size:15px;line-height:1.5;transition:border-color .12s ease-out}
+.opt:hover{border-color:var(--accent)}
+.opt .k{font-weight:700;flex:none;width:20px;color:var(--text2)}
+.opt.sel{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.opt.sel .k{color:var(--accent)}
+.opt.right{border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+.opt.right .k{color:var(--ok)}
+.opt.wrong{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
+.opt.wrong .k{color:var(--bad)}
+.opt:disabled{cursor:default}
+.judge{margin-top:14px;border-radius:14px;padding:12px 14px;font-size:14px}
+.judge.right{background:var(--ok-soft);color:var(--ok)}
+.judge.wrong{background:var(--bad-soft);color:var(--bad)}
+.judge.info{background:var(--accent-soft);color:var(--accent)}
+.judge.warn{background:var(--warn-soft);color:var(--warn)}
+.judge h4{margin:0 0 4px;font-size:15px;font-weight:600}
+.judge p{font-size:13px;line-height:1.55;color:var(--text2);white-space:pre-wrap}
+.practice-actions{display:flex;gap:10px;margin-top:14px}
+.practice-actions .btn{flex:1}
+.result-box{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:32px 16px}
+.result-box .big{font-size:34px;font-weight:700;line-height:1.2}
+.result-box .ok{color:var(--ok)}
+
+/* ---------- 弹层/对话框 ---------- */
+.sheet-mask{position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:640px;max-height:86dvh;background:var(--bg);border-radius:24px 24px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.sheet-handle{width:36px;height:4px;border-radius:999px;background:var(--text3);opacity:.4;margin:6px auto 10px;flex:none}
+.sheet-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.sheet-head h3{flex:1;font-size:17px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-body{overflow-y:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.sheet-foot{margin-top:12px;display:flex;gap:10px}
+.sheet-foot .btn{flex:1}
+.dialog-mask{position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:50;display:flex;align-items:center;justify-content:center;padding:24px}
+.dialog{width:100%;max-width:380px;background:var(--surface);border-radius:22px;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.dialog h3{font-size:18px;font-weight:600;margin-bottom:8px}
+.dialog p{font-size:14px;color:var(--text2);line-height:1.6}
+.dialog .row{justify-content:flex-end;margin-top:18px}
+.toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;background:#1f2430;color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;max-width:80vw;text-align:center;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.spinner{width:22px;height:22px;border:2.5px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin:28px auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:480px){
+  .quick-row{grid-template-columns:repeat(4,1fr)}
+  .quick .s{display:none}
+  .hero-stat .v{font-size:22px}
+  .topbar .who{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ 登录 ============ -->
+<section id="authView" class="auth hidden" aria-label="登录">
+  <div class="auth-box">
+    <div class="auth-head">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3M8 17h6"/></svg>
+      </div>
+      <div>
+        <h1 id="authTitle">欢迎回来</h1>
+        <p id="authSub">与 NO课表 App 共用同一份题库，登录后接着刷</p>
+      </div>
+    </div>
+    <div class="seg" role="tablist" aria-label="登录或注册">
+      <button id="tabLogin" class="on" role="tab" aria-selected="true">登录</button>
+      <button id="tabSignup" role="tab" aria-selected="false">注册新账号</button>
+    </div>
+    <form id="authForm" class="auth-form" novalidate>
+      <div>
+        <label class="field-label" for="authUser">账号</label>
+        <input id="authUser" class="field" autocomplete="username" placeholder="App 里的用户名或邮箱" required>
+      </div>
+      <div>
+        <label class="field-label" for="authPass">密码</label>
+        <input id="authPass" class="field" type="password" autocomplete="current-password" placeholder="至少 8 位" required>
+      </div>
+      <div id="authErr" class="callout bad hidden" role="alert"></div>
+      <button id="authSubmit" class="btn btn-primary btn-block" type="submit">登录</button>
+    </form>
+    <p class="auth-foot">账号与 App 通用 · 不需要绑定手机号 · 数据存在你自己的云端空间</p>
+  </div>
+</section>
+
+<!-- ============ 主界面 ============ -->
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3M8 17h6"/></svg>
+        </div>
+        <div style="min-width:0">
+          <div class="brand-name">NO课表 · 题库</div>
+          <div class="brand-sub" id="topSub">与 App 实时同步</div>
+        </div>
+      </div>
+      <span class="who" id="who"></span>
+      <button id="btnRefresh" class="icon-btn" aria-label="刷新数据" title="刷新数据">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+      </button>
+      <button id="btnLogout" class="icon-btn" aria-label="退出登录" title="退出登录">
+        <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 首页 -->
+    <section id="homeView" class="hidden">
+      <div class="hero">
+        <div class="hero-stats">
+          <div class="hero-stat"><div class="v num" id="statBanks">0</div><div class="l">个题库</div></div>
+          <div class="hero-div"></div>
+          <div class="hero-stat"><div class="v num" id="statWrong">0</div><div class="l">待复习错题</div></div>
+          <div class="hero-div"></div>
+          <div class="hero-stat"><div class="v num" id="statFav">0</div><div class="l">收藏题目</div></div>
+        </div>
+      </div>
+      <div class="quick-row">
+        <button class="quick warn" id="qWrong"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><span class="t">错题本</span><span class="s" id="qWrongSub">0 题</span></button>
+        <button class="quick acc" id="qPublic"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg><span class="t">公共题库</span><span class="s">云端题库</span></button>
+        <button class="quick ok" id="qFav"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span class="t">收藏</span><span class="s" id="qFavSub">0 题</span></button>
+        <button class="quick" id="qRecent"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="t">练习记录</span><span class="s">最近 30 次</span></button>
+      </div>
+      <div class="section-title">我的题库</div>
+      <div id="bankList" class="stack"></div>
+      <div id="bankEmpty" class="empty hidden">
+        <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2z"/><path d="M4 17a2 2 0 0 1 2-2h13"/></svg>
+        <h3>还没有题库</h3>
+        <p>在 NO课表 App 里「从学习通生成题库」或手动新建，同步后这里就能看到。</p>
+        <button class="btn btn-primary" id="emptyPublic">去公共题库看看</button>
+      </div>
+    </section>
+
+    <!-- 题库详情 -->
+    <section id="detailView" class="hidden">
+      <div class="backbar">
+        <button class="icon-btn" id="detailBack" aria-label="返回题库列表"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 id="detailName"></h2>
+      </div>
+      <div class="card detail-head">
+        <div class="detail-title" id="detailTitle"></div>
+        <div class="muted small" id="detailMeta"></div>
+      </div>
+      <div class="detail-actions">
+        <button class="btn btn-primary" id="btnPractice">开始顺序刷题</button>
+        <button class="btn btn-secondary" id="btnRandom">随机练习</button>
+        <button class="btn btn-secondary" id="btnStudy">学习模式</button>
+      </div>
+      <div class="toolbar">
+        <div class="search-wrap" style="flex:1;min-width:180px">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input id="detailSearch" class="field" placeholder="搜索题干 / 选项 / 答案">
+        </div>
+        <div class="type-pills" id="detailTypes"></div>
+      </div>
+      <div id="detailList" class="stack"></div>
+    </section>
+
+    <!-- 练习 -->
+    <section id="practiceView" class="hidden">
+      <div class="backbar">
+        <button class="icon-btn" id="practiceBack" aria-label="退出练习"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 id="practiceTitle">练习</h2>
+      </div>
+      <div id="practiceBody"></div>
+    </section>
+
+    <!-- 错题本 -->
+    <section id="wrongView" class="hidden">
+      <div class="backbar">
+        <button class="icon-btn" id="wrongBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>错题本</h2>
+      </div>
+      <div id="wrongBody"></div>
+    </section>
+
+    <!-- 收藏 -->
+    <section id="favView" class="hidden">
+      <div class="backbar">
+        <button class="icon-btn" id="favBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>我的收藏</h2>
+      </div>
+      <div id="favBody"></div>
+    </section>
+
+    <!-- 公共题库 -->
+    <section id="publicView" class="hidden">
+      <div class="backbar">
+        <button class="icon-btn" id="publicBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>公共题库</h2>
+      </div>
+      <div class="search-wrap" style="margin-bottom:12px">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input id="publicSearch" class="field" placeholder="搜索题库名称 / 标签 / 简介" enterkeyhint="search">
+      </div>
+      <div id="publicBody"></div>
+    </section>
+
+    <!-- 练习记录 -->
+    <section id="recentView" class="hidden">
+      <div class="backbar">
+        <button class="icon-btn" id="recentBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>练习记录</h2>
+      </div>
+      <div id="recentBody"></div>
+    </section>
+  </main>
+</div>
+
+<div id="overlay"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const API='/quiz/api';
+const state={email:'',banks:[],wrongCount:0,favCount:0,sessions:[],bank:null,questions:[],filterType:'',filterQuery:'',publicBanks:[],publicPreview:null,publicQuery:''};
+const view={current:'home',prev:null};
+let toastTimer=0;
+
+/* ---------- 工具 ---------- */
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function toast(msg,ms){const el=$('toast');el.textContent=msg;el.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.add('hidden'),ms||2200)}
+function fmtTime(ms){if(!ms)return '';const d=new Date(ms);return (d.getMonth()+1)+'月'+d.getDate()+'日'}
+function fmtDur(ms){if(!ms)return '';const s=Math.round(ms/1000);if(s<60)return s+' 秒';const m=Math.floor(s/60);if(m<60)return m+' 分钟';return Math.floor(m/60)+' 小时 '+(m%60)+' 分'}
+function typeLabel(t){return ({SINGLE:'单选题',MULTIPLE:'多选题',TRUE_FALSE:'判断题',BLANK:'填空题',SHORT_ANSWER:'简答题'})[t]||'题目'}
+function modeLabel(m){return ({SEQUENTIAL:'顺序练习',RANDOM:'随机练习',WRONG_BOOK:'错题重练',PRACTICE:'练习'})[m]||'练习'}
+function courseHue(name){const hues=['#3d6fe0','#0e8c7f','#c2700c','#9b4bc4','#4c8a3a','#c0503f','#2c7ba8','#8a6a3c'];let h=0;for(const ch of String(name||''))h=(h*31+ch.codePointAt(0))>>>0;return hues[h%hues.length]}
+function answerText(q){const a=q.answers||[];if(a.every(x=>!String(x).trim()))return '暂无标准答案';if(q.type==='TRUE_FALSE')return a.map(x=>x.toUpperCase()==='T'?'正确':x.toUpperCase()==='F'?'错误':x).join('、');if(q.type==='SINGLE'||q.type==='MULTIPLE')return a.map(id=>{const o=(q.options||[]).find(o=>o.id.toLowerCase()===String(id).toLowerCase());return o?o.id+'. '+o.text:id}).join('；');if(q.type==='BLANK')return a.join(' / ').replace(/\\|\\|/g,' / ').replace(/\\|/g,' 或 ');return a.join(' / ')}
+function imagesOf(raw){try{const v=JSON.parse(raw||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'&&x.startsWith('data:image/')):[]}catch{return []}}
+function imgHtml(list){return list.map(src=>'<img class="q-img" alt="题目配图" src="'+src+'">').join('')}
+
+async function api(path,opt){const r=await fetch(API+path,{credentials:'same-origin',...opt,headers:{...(opt&&opt.body?{'content-type':'application/json'}:{}),...(opt&&opt.headers||{})}});let d=null;try{d=await r.json()}catch{}if(!r.ok){const e=new Error((d&&d.message)||('请求失败（'+r.status+'）'));e.status=r.status;throw e}return d}
+
+/* ---------- 视图切换 ---------- */
+const VIEWS=['home','detail','practice','wrong','fav','public','recent'];
+function show(name){view.prev=view.current;view.current=name;VIEWS.forEach(v=>$(v+'View').classList.toggle('hidden',v!==name));window.scrollTo(0,0)}
+function goBack(){const p=view.prev||'home';show(p==='detail'||p==='practice'?p:'home')}
+
+/* ---------- 登录 ---------- */
+let authMode='login';
+function setAuthMode(m){authMode=m;$('tabLogin').classList.toggle('on',m==='login');$('tabSignup').classList.toggle('on',m==='signup');$('tabLogin').setAttribute('aria-selected',m==='login');$('tabSignup').setAttribute('aria-selected',m==='signup');$('authTitle').textContent=m==='login'?'欢迎回来':'创建账号';$('authSub').textContent=m==='login'?'与 NO课表 App 共用同一份题库，登录后接着刷':'注册后即可在 App 和网页上同步刷题';$('authSubmit').textContent=m==='login'?'登录':'注册并登录';$('authPass').setAttribute('autocomplete',m==='login'?'current-password':'new-password');$('authErr').classList.add('hidden')}
+$('tabLogin').onclick=()=>setAuthMode('login');
+$('tabSignup').onclick=()=>setAuthMode('signup');
+$('authForm').onsubmit=async e=>{e.preventDefault();const email=$('authUser').value.trim();const password=$('authPass').value;const err=$('authErr');err.classList.add('hidden');if(!email||!password){err.textContent='请输入账号和密码';err.classList.remove('hidden');return}$('authSubmit').disabled=true;try{await api(authMode==='login'?'/login':'/signup',{method:'POST',body:JSON.stringify({username:email,password})});$('authPass').value='';await enterApp()}catch(ex){err.textContent=ex.message;err.classList.remove('hidden')}finally{$('authSubmit').disabled=false}};
+
+/* ---------- 首页 ---------- */
+async function loadState(){const d=await api('/state');state.email=d.email;state.banks=d.banks||[];state.wrongCount=d.wrong_count||0;state.favCount=d.favorite_count||0;renderHome()}
+async function enterApp(){$('authView').classList.add('hidden');$('appView').classList.remove('hidden');show('home');await loadState()}
+function renderHome(){$('who').textContent=state.email;$('statBanks').textContent=state.banks.length;$('statWrong').textContent=state.wrongCount;$('statFav').textContent=state.favCount;$('qWrongSub').textContent=state.wrongCount+' 题';$('qFavSub').textContent=state.favCount+' 题';const list=$('bankList');list.innerHTML='';const empty=state.banks.length===0;$('bankEmpty').classList.toggle('hidden',!empty);if(empty)return;state.banks.forEach(b=>{const hue=courseHue(b.bound_course_name||b.name);const card=document.createElement('div');card.className='bank-card';card.innerHTML='<div class="bank-bar" style="background:'+hue+'"></div><div class="bank-main"><div class="bank-name">'+esc(b.name)+'</div><div class="bank-meta"><span>'+esc(b.visibility==='PUBLIC'?'已公开':'私有')+'</span>'+(b.bound_course_name?'<span>'+esc(b.bound_course_name)+'</span>':'')+'</div></div><div class="bank-actions"><button class="btn btn-primary btn-sm" data-act="start">刷题</button></div>';card.querySelector('[data-act=start]').onclick=()=>openBank(b.bank_id);card.querySelector('.bank-main').onclick=()=>openBank(b.bank_id);list.appendChild(card)})}
+
+/* ---------- 题库详情 ---------- */
+async function openBank(bankId){try{const d=await api('/bank?bank_id='+encodeURIComponent(bankId));state.bank=d.bank;state.questions=d.questions||[];state.filterType='';state.filterQuery='';$('detailSearch').value='';renderDetail();show('detail')}catch(ex){toast(ex.message)}}
+function renderDetail(){const b=state.bank;if(!b)return;$('detailName').textContent=b.name;$('detailTitle').textContent=b.name;$('detailMeta').textContent='共 '+state.questions.length+' 题'+(b.bound_course_name?' · 绑定课程：'+b.bound_course_name:'')+(b.visibility==='PUBLIC'?' · 已公开到公共题库':'')+' · 更新于 '+fmtTime(Date.parse(b.updated_at||'')||0);const types=[['','全部']].concat([...new Set(state.questions.map(q=>q.type))].map(t=>[t,typeLabel(t)]));$('detailTypes').innerHTML=types.map(([t,l])=>'<button class="chip'+(state.filterType===t?' on':'')+'" data-t="'+t+'">'+esc(l)+'</button>').join('');$('detailTypes').querySelectorAll('button').forEach(btn=>btn.onclick=()=>{state.filterType=btn.dataset.t;renderDetail()});renderDetailList()}
+function filteredQuestions(){const q=state.filterQuery.trim().toLowerCase();return state.questions.filter(x=>{if(state.filterType&&x.type!==state.filterType)return false;if(!q)return true;return (x.stem||'').toLowerCase().includes(q)||(x.options||[]).some(o=>o.text.toLowerCase().includes(q))||(x.answers||[]).join(' ').toLowerCase().includes(q)})}
+function renderDetailList(){const list=filteredQuestions();const box=$('detailList');if(!list.length){box.innerHTML='<div class="empty"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><h3>没有匹配的题目</h3><p>换个关键词或题型筛选试试。</p></div>';return}box.innerHTML=list.map((q,i)=>questionCardHtml(q,i,state.questions.indexOf(q))).join('');box.querySelectorAll('[data-fav]').forEach(btn=>btn.onclick=()=>toggleFavorite(btn.dataset.fav,btn))}
+function questionCardHtml(q,idx,realNo){const ans=q.answers||[];const hasAns=ans.some(x=>String(x).trim());const opts=(q.type==='TRUE_FALSE'?[{id:'T',text:'正确'},{id:'F',text:'错误'}]:q.options||[]);const optHtml=opts.map(o=>{const ok=hasAns&&ans.some(a=>String(a).toLowerCase()===o.id.toLowerCase());return '<div class="q-opt'+(ok?' ok':'')+'"><b>'+esc(o.id)+'</b><span>'+esc(o.text)+'</span></div>'}).join('');return '<div class="q-card"><div class="q-head"><span class="q-no num">'+(realNo+1)+'</span><span class="q-type">'+esc(typeLabel(q.type))+'</span><span class="q-flag"><button class="icon-btn" data-fav="'+esc(q.question_id)+'" aria-label="收藏这道题" title="收藏"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button></span></div><div class="q-stem">'+esc(q.stem)+'</div>'+imgHtml(imagesOf(q.images_json))+(opts.length?'<div class="q-options">'+optHtml+'</div>':'')+'<div class="q-answer'+(hasAns?'':' blank')+'">答案：'+esc(answerText(q))+'</div>'+(q.analysis?'<div class="q-analysis">解析：'+esc(q.analysis)+'</div>':'')+'</div>'}
+async function toggleFavorite(qid,btn){try{const fav=!(btn.classList.contains('active'));const d=await api('/favorite',{method:'POST',body:JSON.stringify({question_id:qid,favorite:fav})});btn.classList.toggle('active',!!d.favorite);toast(d.favorite?'已收藏':'已取消收藏')}catch(ex){toast(ex.message)}}
+$('detailSearch').oninput=e=>{state.filterQuery=e.target.value;renderDetailList()};
+
+/* ---------- 练习 ---------- */
+let practice=null;
+function startPractice(bankId,mode){const bank=state.bank&&state.bank.bank_id===bankId?state.bank:null;if(!bank){toast('题库未加载');return}let qs=state.questions.slice();if(mode==='RANDOM'){for(let i=qs.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[qs[i],qs[j]]=[qs[j],qs[i]]}}if(!qs.length){toast('这个题库还没有题目');return}practice={bankId,bankName:bank.name,mode,questions:qs,index:0,selected:new Set(),textAnswer:'',judged:null,selfRating:null,skipped:false,answered:0,correct:0,wrong:0,skippedCount:0,startedAt:Date.now(),finished:false};$('practiceTitle').textContent=bank.name;show('practice');renderPractice();submitSession(true)}
+function renderPractice(){const p=practice;const body=$('practiceBody');if(!p)return;if(p.finished){const total=p.questions.length;const acc=p.answered?Math.round(p.correct*100/p.answered):0;body.innerHTML='<div class="result-box"><div class="big">练习完成</div><p class="muted">'+esc(p.bankName)+'</p><div class="big ok num">'+p.correct+' / '+p.answered+'</div><p class="muted">正确率 '+acc+'%'+(p.skippedCount?' · 跳过 '+p.skippedCount+' 题':'')+'</p><div class="row" style="margin-top:14px"><button class="btn btn-primary" id="resBack">返回题库</button><button class="btn btn-secondary" id="resAgain">再练一次</button></div></div>';$('resBack').onclick=()=>{show('detail')};$('resAgain').onclick=()=>startPractice(p.bankId,p.mode);return}const q=p.questions[p.index];const judged=p.judged;const noAns=q.type!=='SHORT_ANSWER'&&(q.answers||[]).every(a=>!String(a).trim());const opts=(q.type==='TRUE_FALSE'?[{id:'T',text:'正确'},{id:'F',text:'错误'}]:q.options||[]);const pct=Math.round((p.index)/p.questions.length*100);let html='<div class="practice-top"><div class="progress"><i style="width:'+pct+'%"></i></div><span class="muted small num">'+(p.index+1)+' / '+p.questions.length+'</span></div><div class="practice-card"><div class="q-head"><span class="q-type">'+esc(typeLabel(q.type))+'</span></div><div class="q-stem">'+esc(q.stem)+'</div>'+imgHtml(imagesOf(q.images_json));
+ if(q.type==='SINGLE'||q.type==='MULTIPLE'||q.type==='TRUE_FALSE'){html+='<div class="q-options" role="group" aria-label="选项">'+opts.map(o=>{const sel=p.selected.has(o.id);const right=judged&&(q.answers||[]).some(a=>String(a).toLowerCase()===o.id.toLowerCase());const wrong=judged&&sel&&!right;const cls='opt'+(sel?' sel':'')+(right?' right':'')+(wrong?' wrong':'');return '<button class="'+cls+'" data-opt="'+esc(o.id)+'"'+(judged?' disabled':'')+'><span class="k">'+esc(o.id)+'</span><span>'+esc(o.text)+'</span></button>'}).join('')+'</div>'}
+ else if(q.type==='BLANK'){html+='<div style="margin-top:12px"><label class="field-label" for="blankIn">填写答案（多个空用 || 分隔）</label><input id="blankIn" class="field" value="'+esc(p.textAnswer)+'"'+(judged?' disabled':'')+'></div>'}
+ else{html+='<div style="margin-top:12px"><label class="field-label" for="shortIn">你的作答</label><textarea id="shortIn" class="field" rows="4" style="min-height:104px;resize:vertical"'+(judged?' disabled':'')+' placeholder="写下你的思路，提交后对照参考答案自评">'+esc(p.textAnswer)+'</textarea></div>'}
+ if(judged){const cls=judged.no_standard_answer?'warn':judged.correct===true?'right':judged.correct===false?'wrong':'info';const title=judged.no_standard_answer?'暂无标准答案':judged.correct===true?'回答正确':judged.correct===false?'回答错误':'对照参考答案自评';html+='<div class="judge '+cls+'"><h4>'+title+'</h4><p>'+esc(judged.message||'')+'</p>'+(q.analysis?'<p style="margin-top:6px">解析：'+esc(q.analysis)+'</p>':'')+imgHtml(imagesOf(q.answer_images_json))+'</div>';if(judged.needs_self_rating&&!p.selfRating&&!p.skipped){html+='<div class="practice-actions"><button class="btn btn-primary" data-rate="CORRECT">掌握</button><button class="btn btn-secondary" data-rate="HALF">半掌握</button><button class="btn btn-danger" data-rate="WRONG">未掌握</button></div>'}else if(p.selfRating){html+='<div class="callout ok" style="margin-top:10px">已自评：'+(p.selfRating==='CORRECT'?'掌握':p.selfRating==='HALF'?'半掌握（已记入错题本）':'未掌握（已记入错题本）')+'</div>'}}
+ html+='</div>';
+ const needSelf=judged&&judged.needs_self_rating&&!p.selfRating&&!p.skipped;
+ if(!judged){const instant=(q.type==='SINGLE'||q.type==='TRUE_FALSE')&&!noAns;html+='<div class="practice-actions">'+(instant?'<button class="btn btn-secondary btn-block" id="btnSkip">跳过</button>':'<button class="btn btn-secondary" id="btnSkip">跳过</button><button class="btn btn-primary" id="btnSubmit">提交答案</button>')+'</div>'}
+ else{html+='<div class="practice-actions"><button class="btn btn-primary btn-block" id="btnNext"'+(needSelf?' disabled':'')+'>'+(p.index>=p.questions.length-1?'完成练习':'下一题')+'</button></div>'}
+ body.innerHTML=html;
+ body.querySelectorAll('[data-opt]').forEach(b=>b.onclick=()=>chooseOpt(b.dataset.opt));
+ const bi=$('blankIn');if(bi)bi.oninput=e=>{p.textAnswer=e.target.value};
+ const si=$('shortIn');if(si)si.oninput=e=>{p.textAnswer=e.target.value};
+ const sk=$('btnSkip');if(sk)sk.onclick=()=>skipQuestion();
+ const sb=$('btnSubmit');if(sb)sb.onclick=()=>submitAnswer();
+ const nx=$('btnNext');if(nx)nx.onclick=()=>nextQuestion();
+ body.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>selfRate(b.dataset.rate))}
+function chooseOpt(id){const p=practice;if(!p||p.judged)return;const q=p.questions[p.index];if(q.type==='MULTIPLE'){if(p.selected.has(id))p.selected.delete(id);else p.selected.add(id);renderPractice()}else{p.selected=new Set([id]);submitAnswer()}}
+function normalizeText(raw){if(!raw)return '';let s=String(raw);for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);if(c>=0xff01&&c<=0xff5e)s=s.slice(0,i)+String.fromCharCode(c-0xfee0)+s.slice(i+1)}return s.replace(/　/g,' ').replace(/，/g,',').replace(/。/g,'.').replace(/；/g,';').replace(/：/g,':').replace(/？/g,'?').replace(/！/g,'!').replace(/（/g,'(').replace(/）/g,')').replace(/“/g,'"').replace(/”/g,'"').trim().replace(/\\s+/g,' ').toLowerCase()}
+function splitBlanks(q){const ans=q.answers||[];const one=r=>String(r).split('|').map(normalizeText).filter(x=>x);if(ans.length>1)return ans.map(one);const s=String(ans[0]||'');if(s.includes('||'))return s.split('||').map(one);return [one(s)]}
+function judge(q,user){const type=q.type;const ans=q.answers||[];const noText=ans.every(a=>!String(a).trim());if(noText&&type!=='SHORT_ANSWER')return{correct:null,no_standard_answer:true,needs_self_rating:false,message:'暂无标准答案'};if(type==='SINGLE'||type==='TRUE_FALSE'){const u=String(user[0]||'').trim();const c=String(ans[0]||'').trim();const ok=u!==''&&u.toLowerCase()===c.toLowerCase();return{correct:ok,message:ok?'回答正确':'回答错误，正确答案：'+ans.join('、')}}if(type==='MULTIPLE'){const us=new Set(user.map(x=>String(x).trim().toUpperCase()).filter(x=>x));const cs=new Set(ans.map(x=>String(x).trim().toUpperCase()).filter(x=>x));const ok=us.size>0&&us.size===cs.size&&[...us].every(x=>cs.has(x));return{correct:ok,message:ok?'回答正确':'回答错误，正确答案：'+ans.join('、')}}if(type==='BLANK'){const blanks=splitBlanks(q);const u=user.map(normalizeText);const ok=blanks.length>0&&u.length===blanks.length&&blanks.every((b,i)=>b.includes(u[i]));return{correct:ok,message:ok?'回答正确':'回答错误，参考答案：'+blanks.map(b=>b.join(' 或 ')).join(' / ')}}if(type==='SHORT_ANSWER')return{correct:null,needs_self_rating:true,message:'简答题请对照参考答案自评'};return{correct:false,message:'不支持的题型：'+type}}
+function userAnswerOf(q,p){if(q.type==='BLANK'){const multi=(q.answers||[]).length>1||(q.answers||[]).some(a=>String(a).includes('||'));return multi?p.textAnswer.split('||').map(s=>s.trim()):[p.textAnswer.trim()]}if(q.type==='SHORT_ANSWER')return[p.textAnswer.trim()];return[...p.selected]}
+async function submitAnswer(selfRating){const p=practice;if(!p||p.judged)return;const q=p.questions[p.index];const user=userAnswerOf(q,p);const noText=(q.answers||[]).every(a=>!String(a).trim());if(q.type!=='SHORT_ANSWER'&&user.every(x=>!String(x).trim())){toast('请先选择或填写答案');return}const j=judge(q,user);p.judged=j;p.selfRating=selfRating||null;const scored=!j.needs_self_rating&&!j.no_standard_answer;if(scored){p.answered++;if(j.correct===true)p.correct++;else p.wrong++}if(j.needs_self_rating&&selfRating){p.answered++;if(selfRating==='CORRECT')p.correct++;else p.wrong++}renderPractice();try{const res=await api('/practice',{method:'POST',body:JSON.stringify({kind:'answer',session_id:practiceSessionId,bank_id:p.bankId,question_id:q.question_id,question_snapshot:{type:q.type,stem:q.stem,options:q.options,answers:q.answers,analysis:q.analysis},user_answer:user,correct_answer:q.answers,result:j.no_standard_answer?'UNGRADED':j.needs_self_rating?(selfRating==='CORRECT'?'CORRECT':selfRating?'WRONG':'SELF_RATED'):j.correct?'CORRECT':'WRONG',self_rating:selfRating||null,asked_at:p.askedAt||Date.now(),answered_at:Date.now(),duration_ms:0})});if(scored||(j.needs_self_rating&&selfRating)){const isWrong=scored&&j.correct===false||j.needs_self_rating&&selfRating&&selfRating!=='CORRECT';if(!j.no_standard_answer&&(scored||j.needs_self_rating&&selfRating)){await api('/practice',{method:'POST',body:JSON.stringify({kind:'wrong',bank_id:p.bankId,question_id:q.question_id,answer_id:res.answer_id,wrong:isWrong})}).catch(()=>{})}}}catch(ex){toast(ex.message)}}
+let practiceSessionId='';
+function submitSession(start){const p=practice;if(!p)return;if(start){practiceSessionId='QS-'+Math.random().toString(16).slice(2,14)+Date.now().toString(16);p.askedAt=Date.now()}api('/practice',{method:'POST',body:JSON.stringify({kind:'session',session_id:practiceSessionId,bank_id:p.bankId,mode:p.mode,started_at:p.startedAt,finished_at:p.finished?Date.now():null,total_count:p.questions.length,correct_count:p.correct,wrong_count:p.wrong,skipped_count:p.skippedCount,duration_ms:Date.now()-p.startedAt})}).catch(()=>{})}
+function selfRate(r){const p=practice;if(!p||!p.judged||p.judged.correct!==null||p.selfRating||p.skipped||!p.judged.needs_self_rating)return;submitAnswer(r)}
+function skipQuestion(){const p=practice;if(!p||p.judged)return;const q=p.questions[p.index];p.skipped=true;p.skippedCount++;p.judged={correct:null,message:'已跳过',normalized_correct:q.answers||[]};renderPractice();api('/practice',{method:'POST',body:JSON.stringify({kind:'answer',session_id:practiceSessionId,bank_id:p.bankId,question_id:q.question_id,question_snapshot:{type:q.type,stem:q.stem,options:q.options,answers:q.answers,analysis:q.analysis},user_answer:[],correct_answer:q.answers,result:'SKIPPED',asked_at:p.askedAt||Date.now(),answered_at:Date.now(),duration_ms:0})}).catch(()=>{})}
+function nextQuestion(){const p=practice;if(!p)return;if(p.index>=p.questions.length-1){p.finished=true;renderPractice();submitSession(false);loadState().catch(()=>{});return}p.index++;p.selected=new Set();p.textAnswer='';p.judged=null;p.selfRating=null;p.skipped=false;p.askedAt=Date.now();renderPractice()}
+
+/* ---------- 错题本 ---------- */
+async function openWrong(){show('wrong');$('wrongBody').innerHTML='<div class="spinner" role="status" aria-label="加载中"></div>';try{const d=await api('/wrong-list');const items=d.items||[];if(!items.length){$('wrongBody').innerHTML='<div class="empty"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><h3>暂无错题</h3><p>刷题时答错的题会自动进入这里；连续答对 2 次自动标记掌握。</p></div>';return}$('wrongBody').innerHTML='<div class="stack">'+items.map(it=>it.question?questionCardHtml(it.question,0,0).replace('<div class="q-head">','<div class="q-head"><span class="muted small">错 '+it.wrong_count+' 次</span>')+'<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn btn-secondary btn-sm" data-master="'+esc(it.wrong_id)+'">标记已掌握</button></div>':'<div class="q-card muted">题目已从题库删除</div>').join('')+'</div>';$('wrongBody').querySelectorAll('[data-master]').forEach(b=>b.onclick=async()=>{try{await api('/wrong',{method:'POST',body:JSON.stringify({wrong_id:b.dataset.master,mastered:true})});toast('已标记掌握');openWrong();loadState().catch(()=>{})}catch(ex){toast(ex.message)}})}catch(ex){$('wrongBody').innerHTML='<div class="callout bad">'+esc(ex.message)+'</div>'}}
+
+/* ---------- 收藏 ---------- */
+async function openFav(){show('fav');$('favBody').innerHTML='<div class="spinner" role="status" aria-label="加载中"></div>';try{const d=await api('/favorites');const items=d.items||[];if(!items.length){$('favBody').innerHTML='<div class="empty"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><h3>还没有收藏</h3><p>在题库详情里点题目右上角的星标即可收藏，App 和网页同步。</p></div>';return}$('favBody').innerHTML='<div class="stack">'+items.map(it=>it.question?questionCardHtml(it.question,0,0):'<div class="q-card muted">题目已删除</div>').join('')+'</div>';$('favBody').querySelectorAll('[data-fav]').forEach(btn=>{btn.classList.add('active');btn.onclick=async()=>{try{await api('/favorite',{method:'POST',body:JSON.stringify({question_id:btn.dataset.fav,favorite:false})});toast('已取消收藏');openFav();loadState().catch(()=>{})}catch(ex){toast(ex.message)}}})}catch(ex){$('favBody').innerHTML='<div class="callout bad">'+esc(ex.message)+'</div>'}}
+
+/* ---------- 公共题库 ---------- */
+async function openPublic(){show('public');await loadPublic()}
+async function loadPublic(){const q=state.publicQuery.trim();$('publicBody').innerHTML='<div class="spinner" role="status" aria-label="加载中"></div>';try{const d=await api('/public'+(q?'?q='+encodeURIComponent(q):''));state.publicBanks=d.banks||[];if(!state.publicBanks.length){$('publicBody').innerHTML='<div class="empty"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg><h3>'+(q?'没有找到匹配的题库':'公共题库还是空的')+'</h3><p>'+(q?'换个关键词试试。':'在 App 里把题库发布到公共题库后，这里就能看到。')+'</p></div>';return}$('publicBody').innerHTML='<div class="muted small" style="margin:0 2px 8px">共 '+state.publicBanks.length+' 个公共题库</div><div class="stack">'+state.publicBanks.map(b=>'<div class="bank-card" style="padding:14px"><div class="bank-main"><div class="bank-name">'+esc(b.name)+'</div><div class="bank-meta"><span class="num">'+esc(b.question_count||0)+' 题</span>'+(b.updated_at?'<span>更新 '+esc(String(b.updated_at).slice(0,10))+'</span>':'')+'</div>'+(b.description?'<div class="bank-course" style="white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">'+esc(b.description)+'</div>':'')+'</div><div class="bank-actions"><button class="btn btn-secondary btn-sm" data-prev="'+esc(b.bank_id)+'">预览</button><button class="btn btn-primary btn-sm" data-imp="'+esc(b.bank_id)+'">加入题库</button></div></div>').join('')+'</div>';$('publicBody').querySelectorAll('[data-prev]').forEach(b=>b.onclick=()=>previewPublic(b.dataset.prev));$('publicBody').querySelectorAll('[data-imp]').forEach(b=>b.onclick=()=>importPublic(b.dataset.imp))}catch(ex){$('publicBody').innerHTML='<div class="callout bad">'+esc(ex.message)+'</div>'}}
+$('publicSearch').oninput=e=>{state.publicQuery=e.target.value;clearTimeout(state._pt);state._pt=setTimeout(loadPublic,250)};
+async function previewPublic(bankId){const ov=$('overlay');ov.innerHTML='<div class="sheet-mask" id="sheetMask"><div class="sheet" role="dialog" aria-modal="true" aria-label="题库预览"><div class="sheet-handle"></div><div class="sheet-head"><h3 id="pvName">加载中…</h3><button class="icon-btn" id="pvClose" aria-label="关闭预览"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><div class="sheet-body" id="pvBody"><div class="spinner" role="status" aria-label="加载中"></div></div><div class="sheet-foot"><button class="btn btn-primary btn-block" id="pvImport">加入我的题库</button></div></div></div>';const close=()=>{ov.innerHTML=''};$('pvClose').onclick=close;$('sheetMask').onclick=e=>{if(e.target.id==='sheetMask')close()};try{const d=await api('/public?bank_id='+encodeURIComponent(bankId));state.publicPreview=d;$('pvName').textContent=d.bank.name;$('pvBody').innerHTML='<div class="muted small">共 '+d.questions.length+' 题</div>'+d.questions.map((q,i)=>questionCardHtml(q,i,i)).join('');$('pvImport').onclick=()=>{close();importPublic(bankId)}}catch(ex){$('pvBody').innerHTML='<div class="callout bad">'+esc(ex.message)+'</div>'}}
+async function importPublic(bankId){try{let snap=state.publicPreview&&state.publicPreview.bank&&state.publicPreview.bank.bank_id===bankId?state.publicPreview:null;if(!snap){toast('正在读取题库…');snap=await api('/public?bank_id='+encodeURIComponent(bankId))}toast('正在导入…');const first=await api('/public',{method:'POST',body:JSON.stringify({phase:'bank',snapshot:snap})});if(first.already_exists){toast('这个题库已经在你的题库里了');await loadState();return}const second=await api('/public',{method:'POST',body:JSON.stringify({phase:'questions',snapshot:snap,bank_id:first.bank_id})});toast('已加入我的题库（'+second.question_count+' 题）');state.publicPreview=null;await loadState()}catch(ex){toast(ex.message)}}
+
+/* ---------- 练习记录 ---------- */
+async function openRecent(){show('recent');$('recentBody').innerHTML='<div class="spinner" role="status" aria-label="加载中"></div>';try{const d=await api('/sessions');const list=d.sessions||[];if(!list.length){$('recentBody').innerHTML='<div class="empty"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><h3>还没有练习记录</h3><p>在任意题库里刷几题，这里会记录每次练习的成绩。</p></div>';return}const bankName=id=>(state.banks.find(b=>b.bank_id===id)||{}).name||'题库';$('recentBody').innerHTML='<div class="stack">'+list.map(s=>'<div class="card spread"><div style="min-width:0"><div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(bankName(s.bank_id))+'</div><div class="muted small">'+esc(modeLabel(s.mode))+' · '+fmtTime(s.started_at)+(s.finished_at?' · 用时 '+fmtDur(s.duration_ms):' · 未完成')+'</div></div><div class="num" style="font-weight:600;color:'+(s.total_count>0&&s.correct_count*2>=s.total_count?'var(--ok)':'var(--warn)')+'">'+s.correct_count+'/'+s.total_count+'</div></div>').join('')+'</div>'}catch(ex){$('recentBody').innerHTML='<div class="callout bad">'+esc(ex.message)+'</div>'}}
+
+/* ---------- 导航 ---------- */
+$('qWrong').onclick=openWrong;$('qPublic').onclick=openPublic;$('qFav').onclick=openFav;$('qRecent').onclick=openRecent;
+$('emptyPublic').onclick=openPublic;
+$('detailBack').onclick=()=>{show('home');loadState().catch(()=>{})};
+$('wrongBack').onclick=()=>show('home');$('favBack').onclick=()=>show('home');$('publicBack').onclick=()=>show('home');$('recentBack').onclick=()=>show('home');
+$('practiceBack').onclick=()=>{if(practice&&!practice.finished)submitSession(false);practice=null;show('detail')};
+$('btnPractice').onclick=()=>startPractice(state.bank.bank_id,'SEQUENTIAL');
+$('btnRandom').onclick=()=>startPractice(state.bank.bank_id,'RANDOM');
+$('btnStudy').onclick=()=>{$('detailSearch').value='';state.filterQuery='';state.filterType='';renderDetail();toast('已展开全部题目与答案')};
+$('btnRefresh').onclick=async()=>{try{await loadState();if(view.current==='detail'&&state.bank)await openBank(state.bank.bank_id);toast('已刷新')}catch(ex){toast(ex.message)}};
+$('btnLogout').onclick=()=>{const ov=$('overlay');ov.innerHTML='<div class="dialog-mask" id="dlgMask"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle"><h3 id="dlgTitle">退出登录？</h3><p>退出后 App 与网页的登录态都会失效，需要重新登录；云端题库不受影响。</p><div class="row"><button class="btn btn-ghost" id="dlgCancel">取消</button><button class="btn btn-danger" id="dlgOk">退出登录</button></div></div></div>';const close=()=>{ov.innerHTML=''};$('dlgCancel').onclick=close;$('dlgMask').onclick=e=>{if(e.target.id==='dlgMask')close()};$('dlgOk').onclick=async()=>{close();try{await api('/logout',{method:'POST'})}catch{}location.reload()}};
+
+/* ---------- 启动 ---------- */
+(async function boot(){try{await loadState();await enterApp()}catch(ex){if(ex.status===401){$('authView').classList.remove('hidden');$('appView').classList.add('hidden');setAuthMode('login')}else{$('authView').classList.remove('hidden');$('authErr').textContent=ex.message;$('authErr').classList.remove('hidden')}}})();
+})();
+</script>
+</body>
+</html>`;

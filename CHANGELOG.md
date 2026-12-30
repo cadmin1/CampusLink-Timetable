@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2026-12-30 · 题库网页端（/quiz）与 App 联动
+
+- **网页端入口**：`https://api.example.edu/quiz`（ESA 边缘函数直接返回页面，无需另部署静态站点）。移动/桌面自适应，支持系统深色模式；沿用 App 设计规范（单一强调色、无渐变、描边卡片、44dp 触控目标）。
+- **与 App 联动**：网页端与 App 共用同一账号（用户名自动映射 `@users.campuslink.app`）与同一份 OSS 数据（`data/{uid}/quiz_*.json`，字段与 App PostgREST 行一致）。App 的题库/题目/错题/收藏/会话网页端实时可见，网页端的作答、错题、收藏、练习记录 App 同步后也能拉取。
+- **网页端功能**：我的题库列表、题库详情（搜索/题型筛选/答案与解析）、顺序/随机练习（单选/判断点选即判，多选/填空/简答提交后判，简答自评掌握/半掌握/未掌握）、错题本（连续答对 2 次自动掌握 + 手动标记掌握）、收藏、公共题库浏览/预览/导入副本（两段式，防重复导入）、练习记录、退出登录二次确认。
+- **后端**：新增 `/quiz` 页面与 `/quiz/api/*` 接口（login/signup/logout/state/sessions/bank/practice/wrong/favorite/bank visibility/public/sync）。会话为 HMAC 签名的 HttpOnly Cookie（7 天，SameSite=Lax）；退出登录使账号令牌版本 +1，App 与网页登录态同时失效。每个接口控制在 4 个子请求预算内。
+- **测试**：新增 `esa/test/quiz-web-test.mjs`（56 项协议测试，全部通过）；原有 `protocol-test.mjs` 217 项保持通过；新增 `esa/test/local-server.mjs` 本地 HTTP 包装用于浏览器端到端验证（Chromium 实测登录→首页→详情→练习判题→错题本→收藏→记录→退出全流程无 JS 报错）。
+
 ## 2026-12-30 · 界面一致性修复：按钮尺度、弹窗形态与刷题首页
 
 - **Text 型按钮不再被拉成通栏**：`AppButton(kind = Text)` 的调用方去掉 `fillMaxWidth()/weight()`——导入课表「取消」不再是一条孤零零的通栏文字；题库格式示例弹窗「关闭」、新建/编辑题库与分享弹窗的「取消/关闭」、学期弹层的「＋ 新建学期 / 设置开学日」都回到内容宽度。
