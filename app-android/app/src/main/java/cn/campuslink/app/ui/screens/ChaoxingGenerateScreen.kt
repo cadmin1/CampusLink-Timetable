@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Layers
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.campuslink.app.data.local.ChaoxingTask
+import cn.campuslink.app.data.quiz.ChaoxingBankMapper
 import cn.campuslink.app.ui.QuizViewModel
 import cn.campuslink.app.ui.theme.AppButton
 import cn.campuslink.app.ui.theme.AppButtonKind
@@ -97,17 +99,21 @@ fun ChaoxingGenerateScreen(
     var pickerOpen by remember { mutableStateOf(false) }
     var pickerCourse by rememberSaveable { mutableStateOf<String?>(null) }
     var courseSearch by remember { mutableStateOf("") }
+    var blacklistOpen by remember { mutableStateOf(false) }
 
     val selectedTasks = remember(candidates, state.generateSelected) {
         candidates.filter { it.taskId in state.generateSelected }
     }
     val selectedCoursesCount = remember(selectedTasks) { selectedTasks.map { it.courseName }.distinct().count() }
     val totalCourses = remember(candidates) { candidates.map { it.courseName.ifBlank { "未分类课程" } }.distinct().count() }
+    val blacklistTotal = state.blacklistByCourse.values.sumOf { it.size }
 
     LaunchedEffect(Unit) {
         vm.openChaoxingGenerate()
     }
-    BackHandler { onBack() }
+    BackHandler {
+        if (blacklistOpen) blacklistOpen = false else onBack()
+    }
 
     // 从待办页详情点「生成题库」进来：等候选加载完自动开始该任务
     LaunchedEffect(candidates) {
@@ -281,6 +287,53 @@ fun ChaoxingGenerateScreen(
                         }
                     }
 
+                    // 课程黑名单入口：按课程管理「无用、不加入题库」的作业 / 考试
+                    item {
+                        Surface(
+                            shape = Tok.Radii.mdShape,
+                            color = AppColor.surface(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pressableClick(onClick = {
+                                    vm.ensureGenerateCandidates()
+                                    blacklistOpen = true
+                                }, pressedScale = 0.99f),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = Tok.Space.lg, vertical = Tok.Space.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PsyIconBadge(
+                                    icon = Icons.Rounded.Block,
+                                    tint = AppColor.warning(),
+                                    size = 36.dp,
+                                )
+                                Spacer(Modifier.width(Tok.Space.md))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "课程黑名单",
+                                        style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
+                                        color = AppText.primary(),
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        if (blacklistTotal == 0) "按课程标记无用的作业 / 考试，生成和同步时不再加入"
+                                        else "已屏蔽 $blacklistTotal 项作业 / 考试 · 生成和同步时不再加入",
+                                        style = Tok.TypeScale.caption,
+                                        color = if (blacklistTotal > 0) AppColor.warning() else AppText.secondary(),
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "打开课程黑名单",
+                                    tint = AppText.tertiary(),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+
                     // 已选来源摘要（只列已选项，紧凑展示，没选时引导）
                     if (selectedTasks.isEmpty()) {
                         item {
@@ -360,6 +413,10 @@ fun ChaoxingGenerateScreen(
     }
 
     // ---------- 多级菜单卡片弹层 ----------
+    if (blacklistOpen) {
+        BlacklistManagerSheet(vm = vm, onDismiss = { blacklistOpen = false })
+    }
+
     if (pickerOpen) {
         ModalBottomSheet(
             onDismissRequest = { pickerOpen = false },
@@ -623,6 +680,268 @@ fun ChaoxingGenerateScreen(
     }
 }
 
+/**
+ * 课程黑名单管理弹层：
+ * - L1 课程列表：每门课显示「已屏蔽 N 项」，点进去管理；
+ * - L2 课程内任务：已屏蔽的标「黑名单」可移出；未屏蔽的可点「不加入」加入黑名单。
+ * 加入后生成/同步更新都会跳过，候选列表也不再出现。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlacklistManagerSheet(
+    vm: QuizViewModel,
+    onDismiss: () -> Unit,
+    initialCourseId: String? = null,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    var courseId by rememberSaveable { mutableStateOf(initialCourseId) }
+    val allTasks = state.generateCandidates
+
+    LaunchedEffect(initialCourseId) {
+        vm.ensureGenerateCandidates()
+    }
+
+    // 课程聚合：从候选任务（黑名单已从候选剔除）+ 黑名单条目里取并集
+    val courseGroups = remember(allTasks, state.blacklistByCourse) {
+        val map = LinkedHashMap<String, Triple<String, List<ChaoxingTask>, List<cn.campuslink.app.data.local.ChaoxingTaskBlacklist>>>()
+        allTasks.groupBy { it.courseId.ifBlank { it.courseName } }.forEach { (cid, list) ->
+            val name = list.first().courseName.ifBlank { "未分类课程" }
+            map[cid] = Triple(name, list, state.blacklistByCourse[cid].orEmpty())
+        }
+        state.blacklistByCourse.forEach { (cid, bl) ->
+            if (!map.containsKey(cid)) {
+                map[cid] = Triple(bl.firstOrNull()?.courseName?.ifBlank { "未分类课程" } ?: "未分类课程", emptyList(), bl)
+            }
+        }
+        map.toList()
+    }
+    val blacklistTotal = state.blacklistByCourse.values.sumOf { it.size }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = AppColor.page(),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.86f).dp)
+                .padding(horizontal = Tok.Space.lg),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (courseId != null) {
+                    AppIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回课程列表",
+                        onClick = { courseId = null },
+                    )
+                    Spacer(Modifier.width(Tok.Space.xs))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (courseId == null) "课程黑名单" else (courseGroups.firstOrNull { it.first == courseId }?.second?.first ?: "课程黑名单"),
+                        style = Tok.TypeScale.title.copy(fontSize = 18.sp),
+                        color = AppText.primary(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (courseId == null) "共 ${courseGroups.size} 门课程 · 已屏蔽 $blacklistTotal 项" else "点「不加入」把无用的作业 / 考试加入黑名单",
+                        style = Tok.TypeScale.caption,
+                        color = AppText.secondary(),
+                    )
+                }
+                AppIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "关闭",
+                    onClick = onDismiss,
+                )
+            }
+            Spacer(Modifier.height(Tok.Space.sm))
+
+            val currentCourse = courseId
+            if (currentCourse == null) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                ) {
+                    if (courseGroups.isEmpty()) {
+                        item {
+                            AppCallout(
+                                title = "还没有课程",
+                                text = "请先在「待办」页登录并刷新学习通作业列表，再来设置黑名单。",
+                                kind = CalloutKind.Info,
+                            )
+                        }
+                    }
+                    items(courseGroups, key = { it.first }) { (cid, triple) ->
+                        val (name, tasks, bl) = triple
+                        Surface(
+                            shape = Tok.Radii.mdShape,
+                            color = AppColor.surface(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .pressableClick(onClick = { courseId = cid }, pressedScale = 0.99f)
+                                    .padding(Tok.Space.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PsyIconBadge(
+                                    icon = Icons.Rounded.School,
+                                    tint = if (bl.isNotEmpty()) AppColor.warning() else cn.campuslink.app.ui.theme.CoursePalette.hueOf(name, dark = false),
+                                    size = 42.dp,
+                                )
+                                Spacer(Modifier.width(Tok.Space.md))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        name,
+                                        style = Tok.TypeScale.headline.copy(fontSize = 15.sp),
+                                        color = AppText.primary(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(Tok.Space.xxs))
+                                    Text(
+                                        "共 ${tasks.size + bl.size} 项 · 已屏蔽 ${bl.size} 项",
+                                        style = Tok.TypeScale.caption,
+                                        color = if (bl.isNotEmpty()) AppColor.warning() else AppText.secondary(),
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "进入课程",
+                                    tint = AppText.tertiary(),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                val triple = courseGroups.firstOrNull { it.first == currentCourse }?.second
+                val tasks = triple?.second.orEmpty()
+                val bl = triple?.third.orEmpty()
+                val blKeys = remember(bl) { bl.map { it.taskKey }.toSet() }
+                // 已屏蔽的条目 + 未屏蔽的任务（黑名单里但已不在本机缓存里的也保留，便于移出）。
+                // 第三元是真实 taskKey：已屏蔽条目不能从显示用的 task 反推（无 detailUrl 时 bankSourceKey 会变成标题哈希，与黑名单键对不上）。
+                data class BlacklistRow(val task: ChaoxingTask, val blocked: Boolean, val taskKey: String)
+                val rows = remember(tasks, bl) {
+                    val out = mutableListOf<BlacklistRow>()
+                    bl.forEach { b ->
+                        val cached = tasks.firstOrNull { ChaoxingBankMapper.bankSourceKey(it) == b.taskKey }
+                        val display = cached ?: ChaoxingTask(
+                            taskId = b.taskKey,
+                            courseId = b.courseId,
+                            courseName = b.courseName,
+                            kind = b.kind,
+                            title = b.title,
+                            statusRaw = "",
+                            pending = false,
+                            deadline = null,
+                            deadlineRaw = null,
+                            detailUrl = null,
+                            fetchedAt = b.createdAt,
+                        )
+                        out += BlacklistRow(display, true, b.taskKey)
+                    }
+                    tasks.filter { ChaoxingBankMapper.bankSourceKey(it) !in blKeys }.forEach { t ->
+                        out += BlacklistRow(t, false, ChaoxingBankMapper.bankSourceKey(t))
+                    }
+                    out
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
+                ) {
+                    if (rows.isEmpty()) {
+                        item {
+                            AppCallout(
+                                title = "没有可管理的作业 / 考试",
+                                text = "该课程暂无缓存的作业 / 考试。",
+                                kind = CalloutKind.Info,
+                            )
+                        }
+                    }
+                    items(rows, key = { it.task.taskId }) { row ->
+                        val task = row.task
+                        val blocked = row.blocked
+                        val isExam = task.kind == ChaoxingTask.KIND_EXAM
+                        Surface(
+                            shape = Tok.Radii.mdShape,
+                            color = AppColor.surface(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = Tok.Space.md, vertical = Tok.Space.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        task.title,
+                                        style = Tok.TypeScale.body.copy(fontWeight = FontWeight.Medium),
+                                        color = if (blocked) AppText.secondary() else AppText.primary(),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(Tok.Space.xxs))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                                        Text(
+                                            if (isExam) "考试" else "作业",
+                                            style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isExam) AppColor.warning() else AppColor.accent(),
+                                        )
+                                        if (blocked) {
+                                            Text("已屏蔽 · 生成/同步不加入", style = Tok.TypeScale.caption, color = AppColor.warning())
+                                        } else if (task.statusRaw.isNotBlank()) {
+                                            Text(task.statusRaw, style = Tok.TypeScale.caption, color = AppText.secondary())
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(Tok.Space.sm))
+                                if (blocked) {
+                                    AppButton(
+                                        text = "移出",
+                                        onClick = { vm.removeTaskFromBlacklist(row.taskKey, task.title) },
+                                        kind = AppButtonKind.Text,
+                                    )
+                                } else {
+                                    AppButton(
+                                        text = "不加入",
+                                        onClick = { vm.addTaskToBlacklist(task) },
+                                        kind = AppButtonKind.Text,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (bl.isNotEmpty()) {
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(top = Tok.Space.xs)) {
+                                AppButton(
+                                    text = "清空本课程黑名单（${bl.size} 项）",
+                                    onClick = { vm.clearCourseBlacklist(currentCourse, triple?.first.orEmpty()) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    kind = AppButtonKind.Secondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(Tok.Space.sm))
+            Box(Modifier.navigationBarsPadding().padding(bottom = Tok.Space.sm)) {
+                AppButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SelectedTaskRow(task: ChaoxingTask, enabled: Boolean, onRemove: () -> Unit) {
     Surface(
@@ -722,6 +1041,7 @@ private fun GenerationProgressCard(
                                 Text(r.bankName, style = Tok.TypeScale.callout.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     (if (r.isNewBank) "新建" else "更新") + " · 共 ${r.total} 题 · 新增 ${r.inserted} · 更新 ${r.updated} · 未变 ${r.unchanged}" +
+                                        (if (r.skippedBlacklisted > 0) " · 黑名单跳过 ${r.skippedBlacklisted} 项" else "") +
                                         if (r.noAnswerCount > 0) " · ${r.noAnswerCount} 题暂无答案" else "",
                                     style = Tok.TypeScale.caption,
                                     color = AppText.secondary(),

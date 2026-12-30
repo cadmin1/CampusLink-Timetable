@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cn.campuslink.app.CampusLinkApp
 import cn.campuslink.app.data.quiz.JudgeResult
+import cn.campuslink.app.data.quiz.ChaoxingBankMapper
 import cn.campuslink.app.data.quiz.PublicBankInfo
 import cn.campuslink.app.data.quiz.QuizCodec
 import cn.campuslink.app.data.quiz.QuizPracticeSnapshot
@@ -152,6 +153,8 @@ data class QuizUiState(
     val generateSelected: Set<String> = emptySet(),
     /** 生成页当前课程筛选（"" = 全部课程） */
     val generateCourseFilter: String = "",
+    /** 学习通课程黑名单：courseId -> 黑名单条目（生成/同步时跳过） */
+    val blacklistByCourse: Map<String, List<cn.campuslink.app.data.local.ChaoxingTaskBlacklist>> = emptyMap(),
     val generate: ChaoxingGenerateUiState = ChaoxingGenerateUiState(),
     /** 课程绑定候选（课表课程 + 学习通课程） */
     val courseOptions: List<String> = emptyList(),
@@ -545,6 +548,12 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                     _state.update { it.copy(recentSessions = list) }
                 }
             }
+            // 学习通课程黑名单：任何页面加入/移除后，生成页与题库详情实时刷新
+            launch {
+                app.database.chaoxingTaskBlacklistDao().observeByOwner(owner).collectLatest { list ->
+                    _state.update { it.copy(blacklistByCourse = list.groupBy { b -> b.courseId }) }
+                }
+            }
         }
     }
 
@@ -616,28 +625,81 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
     // 学习通作业/考试 → 自动生成题库（本地进行，不依赖云端）
     // ------------------------------------------------------------------
 
-    /** 打开生成页：从本机已缓存的学习通作业/考试里取候选列表 */
-    fun openChaoxingGenerate() {
+    /** 打开生成页：从本机已缓存的学习通作业/考试里取候选列表（黑名单任务不进候选，也不默认选中） */
+    fun openChaoxingGenerate(resetSelection: Boolean = true) {
         viewModelScope.launch {
+            val owner = _state.value.owner
             val tasks = withContext(Dispatchers.IO) { app.database.chaoxingDao().all() }
+            val blacklisted = runCatching { generator.blacklistedTaskKeysFor(owner) }.getOrDefault(emptySet())
             // 有详情链接的排前面；同课程内按截止时间/标题排序
             val sorted = tasks.filter { !it.detailUrl.isNullOrBlank() }
                 .sortedWith(compareBy({ it.courseName }, { it.pending == false }, { it.deadline ?: "9999" }, { it.title }))
+            // 黑名单任务：不显示在可生成候选里，避免误选
+            val eligible = sorted.filter { ChaoxingBankMapper.bankSourceKey(it) !in blacklisted }
             // 默认全选：有详情链接的任务
             // 正在生成/同步更新时只刷新候选列表，不能把进度或刚刚完成的同步结果清掉；
             // 「从刷题首页进入」的清理由 resetGenerateState() 在跳转前完成，
             // 「从待办直达」与「同步更新」会在开始前自行重置生成状态。
             _state.update { st ->
-                if (st.generate.running || generateJob?.isActive == true) {
-                    st.copy(generateCandidates = sorted)
+                if (st.generate.running || generateJob?.isActive == true || !resetSelection) {
+                    val validIds = eligible.map { t -> t.taskId }.toSet()
+                    st.copy(
+                        generateCandidates = eligible,
+                        generateSelected = st.generateSelected.intersect(validIds),
+                    )
                 } else {
                     st.copy(
-                        generateCandidates = sorted,
-                        generateSelected = sorted.map { t -> t.taskId }.toSet(),
+                        generateCandidates = eligible,
+                        generateSelected = eligible.map { t -> t.taskId }.toSet(),
                         generateCourseFilter = "",
                     )
                 }
             }
+        }
+    }
+
+    /** 某门课的课程黑名单条目（实时） */
+    fun blacklistOfCourse(courseId: String): List<cn.campuslink.app.data.local.ChaoxingTaskBlacklist> =
+        _state.value.blacklistByCourse[courseId].orEmpty()
+
+    /** 黑名单管理弹层用：从数据库重载候选（含最新黑名单状态），不重置已勾选项 */
+    fun ensureGenerateCandidates() {
+        openChaoxingGenerate(resetSelection = false)
+    }
+
+    /** 把作业/考试加入课程黑名单（之后生成与同步更新都不会再加入题库） */
+    fun addTaskToBlacklist(task: cn.campuslink.app.data.local.ChaoxingTask) {
+        val owner = _state.value.owner
+        viewModelScope.launch {
+            generator.addToBlacklist(owner, task)
+            // 候选列表与已选中集合同步剔除
+            _state.update { st ->
+                st.copy(
+                    generateCandidates = st.generateCandidates.filter { it.taskId != task.taskId },
+                    generateSelected = st.generateSelected - task.taskId,
+                )
+            }
+            toast("已将「${task.title}」加入黑名单，生成和同步时不再加入")
+        }
+    }
+
+    /** 从课程黑名单移除（之后可重新生成/同步到题库） */
+    fun removeTaskFromBlacklist(taskKey: String, title: String = "") {
+        val owner = _state.value.owner
+        viewModelScope.launch {
+            generator.removeFromBlacklist(owner, taskKey)
+            toast(if (title.isBlank()) "已移出黑名单" else "已将「$title」移出黑名单")
+            openChaoxingGenerate(resetSelection = false)
+        }
+    }
+
+    /** 清空某门课的黑名单 */
+    fun clearCourseBlacklist(courseId: String, courseName: String = "") {
+        val owner = _state.value.owner
+        viewModelScope.launch {
+            generator.clearBlacklist(owner, courseId)
+            toast(if (courseName.isBlank()) "已清空该课程黑名单" else "已清空「$courseName」的黑名单")
+            openChaoxingGenerate(resetSelection = false)
         }
     }
 
@@ -676,13 +738,15 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
      */
     fun startGenerate() {
         val st = _state.value
-        val selected = st.generateCandidates.filter { it.taskId in st.generateSelected }
+        val owner = st.owner
+        // 黑名单任务不加入题库：待办直达等入口即使选中也剔除（用已观察的黑名单状态，避免在非协程里查库）
+        val blacklisted = st.blacklistByCourse.values.flatten().map { it.taskKey }.toSet()
+        val selected = st.generateCandidates.filter { it.taskId in st.generateSelected && ChaoxingBankMapper.bankSourceKey(it) !in blacklisted }
         if (selected.isEmpty()) {
-            toast("请先选择要生成题库的作业或考试")
+            toast("选中的作业 / 考试都在黑名单里，已跳过；可到生成页「黑名单管理」移出")
             return
         }
         if (generateJob?.isActive == true) return
-        val owner = st.owner
         // 按课程分组：同一门课的作业/考试合并成一个题库
         val groups = selected.groupBy { it.courseId.ifBlank { it.courseName } }.values.toList()
         _state.update {
@@ -746,7 +810,9 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                 )
             }
             if (results.isNotEmpty()) {
-                toast("已生成 ${results.size} 个课程题库（新增 ${results.sumOf { it.inserted }} 题 · 更新 ${results.sumOf { it.updated }} 题）")
+                val skipped = results.sumOf { it.skippedBlacklisted }
+                val skipNote = if (skipped > 0) " · 黑名单跳过 $skipped 项" else ""
+                toast("已生成 ${results.size} 个课程题库（新增 ${results.sumOf { it.inserted }} 题 · 更新 ${results.sumOf { it.updated }} 题$skipNote）")
                 refreshCounts(owner)
                 scheduleAutoSync()
             } else if (errors.isNotEmpty()) {
@@ -839,10 +905,11 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
             stopProgressFlush()
             result.onSuccess { r ->
                 val upToDate = r.taskCount == 0
+                val skippedNote = if (r.blacklistedCount > 0) "，黑名单跳过 ${r.blacklistedCount} 项" else ""
                 val summary = if (upToDate) {
-                    "已是最新：没有新的作业 / 考试（共 ${r.total} 题）"
+                    "已是最新：没有新的作业 / 考试（共 ${r.total} 题${skippedNote}）"
                 } else {
-                    "已同步：发现 ${r.taskCount} 个新任务 · 新增 ${r.inserted} 题 · 更新 ${r.updated} 题 · 共 ${r.total} 题"
+                    "已同步：发现 ${r.taskCount} 个新任务 · 新增 ${r.inserted} 题 · 更新 ${r.updated} 题 · 共 ${r.total} 题${skippedNote}"
                 }
                 _state.update { s ->
                     s.copy(

@@ -106,6 +106,7 @@ import cn.campuslink.app.data.local.QuizQuestion
 import cn.campuslink.app.data.local.QuizSession
 import cn.campuslink.app.data.local.QuizShare
 import cn.campuslink.app.data.quiz.JudgeResult
+import cn.campuslink.app.data.quiz.ChaoxingBankMapper
 import cn.campuslink.app.data.quiz.PublicBankInfo
 import cn.campuslink.app.data.quiz.QuizCodec
 import cn.campuslink.app.data.quiz.QuizImport
@@ -1986,6 +1987,9 @@ fun QuizBankDetailScreen(
     val bank = state.banks.firstOrNull { it.bankId == bankId }
     var list by remember { mutableStateOf(listOf<QuizQuestion>()) }
     var exportDialogOpen by remember { mutableStateOf(false) }
+    var blacklistOpen by remember { mutableStateOf(false) }
+    val sourceCourseId = remember(bank?.sourceKey) { ChaoxingBankMapper.courseIdOf(bank?.sourceKey) }
+    val courseBlacklistCount = if (sourceCourseId != null) state.blacklistByCourse[sourceCourseId]?.size ?: 0 else 0
 
     LaunchedEffect(bankId, state.owner, bank?.ownerUserId) {
         val questionOwner = bank?.ownerUserId ?: state.owner
@@ -2023,6 +2027,16 @@ fun QuizBankDetailScreen(
                     AppButton("导入题目", onClick = onOpenImport, kind = AppButtonKind.Text)
                     AppButton("学习模式", onClick = onStartStudy, kind = AppButtonKind.Text)
                     AppButton("导出题库", onClick = { exportDialogOpen = true }, kind = AppButtonKind.Text, enabled = list.isNotEmpty())
+                }
+                if (sourceCourseId != null) {
+                    Spacer(Modifier.height(Tok.Space.xs))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppButton(
+                            text = if (courseBlacklistCount > 0) "课程黑名单（已屏蔽 $courseBlacklistCount 项）" else "课程黑名单（同步时跳过无用的作业/考试）",
+                            onClick = { blacklistOpen = true },
+                            kind = AppButtonKind.Text,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(Tok.Space.md))
                 Text("题目列表（${list.size}）", style = Tok.TypeScale.headline, color = AppText.primary())
@@ -2074,6 +2088,13 @@ fun QuizBankDetailScreen(
             bankName = bank.name,
             loadContent = { fmt -> vm.exportBankContent(bankId, fmt) ?: "" },
             onDismiss = { exportDialogOpen = false },
+        )
+    }
+    if (blacklistOpen && sourceCourseId != null) {
+        cn.campuslink.app.ui.screens.BlacklistManagerSheet(
+            vm = vm,
+            onDismiss = { blacklistOpen = false },
+            initialCourseId = sourceCourseId,
         )
     }
 }

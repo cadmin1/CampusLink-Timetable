@@ -270,6 +270,33 @@ interface QuizImportBatchDao {
 }
 
 @Dao
+interface ChaoxingTaskBlacklistDao {
+    @Query("SELECT * FROM chaoxing_task_blacklist WHERE ownerUserId = :owner AND courseId = :courseId ORDER BY createdAt DESC")
+    suspend fun byCourse(owner: String, courseId: String): List<ChaoxingTaskBlacklist>
+
+    @Query("SELECT * FROM chaoxing_task_blacklist WHERE ownerUserId = :owner ORDER BY createdAt DESC")
+    suspend fun all(owner: String): List<ChaoxingTaskBlacklist>
+
+    @Query("SELECT * FROM chaoxing_task_blacklist WHERE ownerUserId = :owner ORDER BY createdAt DESC")
+    fun observeByOwner(owner: String): Flow<List<ChaoxingTaskBlacklist>>
+
+    @Query("SELECT taskKey FROM chaoxing_task_blacklist WHERE ownerUserId = :owner AND courseId = :courseId")
+    suspend fun taskKeysOfCourse(owner: String, courseId: String): List<String>
+
+    @Upsert
+    suspend fun upsert(item: ChaoxingTaskBlacklist)
+
+    @Upsert
+    suspend fun upsertAll(items: List<ChaoxingTaskBlacklist>)
+
+    @Query("DELETE FROM chaoxing_task_blacklist WHERE ownerUserId = :owner AND taskKey = :taskKey")
+    suspend fun remove(owner: String, taskKey: String)
+
+    @Query("DELETE FROM chaoxing_task_blacklist WHERE ownerUserId = :owner AND courseId = :courseId")
+    suspend fun clearCourse(owner: String, courseId: String)
+}
+
+@Dao
 interface QuizShareDao {
     @Query("SELECT * FROM quiz_share WHERE ownerUserId = :owner AND deletedAt IS NULL ORDER BY createdAt DESC")
     fun observeByOwner(owner: String): Flow<List<QuizShare>>

@@ -57,6 +57,16 @@ object ChaoxingBankMapper {
         return questionSourceKey.substring(0, cut)
     }
 
+    /** 从任务标识 `CHAOXING:{courseId}:{kind}:{stable}` 解析出 courseId；解析不了返回空串 */
+    fun courseIdOfTaskKey(taskKey: String): String {
+        val parts = taskKey.split(':')
+        return if (parts.size >= 4 && parts[0] == SOURCE_PREFIX) parts[1] else ""
+    }
+
+    /** 黑名单主键：按账号 + 任务标识确定性生成（同账号跨设备一致） */
+    fun blacklistId(owner: String, taskKey: String): String =
+        "CBK-" + sha256Hex(if (owner.isBlank()) taskKey else "$owner|$taskKey").take(24)
+
     /** 题目来源标识：优先页面题目 id，否则题干哈希 */
     fun questionSourceKey(bankKey: String, q: ChaoxingQuestion, index: Int): String {
         val qid = q.qid.trim()

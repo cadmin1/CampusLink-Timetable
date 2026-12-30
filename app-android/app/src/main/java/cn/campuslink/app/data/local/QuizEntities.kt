@@ -252,6 +252,30 @@ data class QuizImportBatch(
     val createdAt: Long,
 )
 
+/**
+ * 学习通课程黑名单：按课程记录不想生成题库的作业/考试。
+ *
+ * 生成课程题库与同步更新时都会跳过这些任务，避免无用的作业/考试混进题库。
+ * 键是任务的稳定标识（`CHAOXING:{courseId}:{kind}:{workId|examId}`），
+ * 与题库/题目来源标识同源，学习通链接里的 enc 刷新变化不影响匹配。
+ */
+@Entity(
+    tableName = "chaoxing_task_blacklist",
+    indices = [
+        Index(value = ["ownerUserId", "courseId"]),
+    ],
+)
+data class ChaoxingTaskBlacklist(
+    @PrimaryKey val blacklistId: String,
+    val ownerUserId: String,
+    val courseId: String,
+    val taskKey: String,
+    val courseName: String,
+    val kind: String,
+    val title: String,
+    val createdAt: Long,
+)
+
 @Entity(
     tableName = "quiz_share",
     indices = [

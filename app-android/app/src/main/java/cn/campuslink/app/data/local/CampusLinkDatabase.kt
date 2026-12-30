@@ -506,6 +506,31 @@ internal object MigrationV13V14 {
     )
 }
 
+/**
+ * v14 → v15：新增学习通课程黑名单表（按课程记录不加入题库的作业/考试）。
+ *
+ * 纯新增表，不动任何已有数据。生成与同步更新时按 `taskKey` 跳过黑名单任务。
+ */
+internal object MigrationV14V15 {
+    val STATEMENTS: List<String> = listOf(
+        """
+        CREATE TABLE IF NOT EXISTS `chaoxing_task_blacklist` (
+            `blacklistId` TEXT NOT NULL,
+            `ownerUserId` TEXT NOT NULL,
+            `courseId` TEXT NOT NULL,
+            `taskKey` TEXT NOT NULL,
+            `courseName` TEXT NOT NULL,
+            `kind` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`blacklistId`)
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS `index_chaoxing_task_blacklist_ownerUserId_courseId` " +
+            "ON `chaoxing_task_blacklist` (`ownerUserId`, `courseId`)",
+    )
+}
+
 @Database(
     entities = [
         LocalEntry::class,
@@ -517,6 +542,7 @@ internal object MigrationV13V14 {
         ChaoxingCourse::class,
         ChaoxingTask::class,
         ChaoxingChapter::class,
+        ChaoxingTaskBlacklist::class,
         StudyCountdown::class,
         QuizBank::class,
         QuizQuestion::class,
@@ -527,7 +553,7 @@ internal object MigrationV13V14 {
         QuizImportBatch::class,
         QuizShare::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class CampusLinkDatabase : RoomDatabase() {
@@ -538,6 +564,7 @@ abstract class CampusLinkDatabase : RoomDatabase() {
     abstract fun scheduleDao(): ScheduleDao
     abstract fun todoDao(): TodoDao
     abstract fun chaoxingDao(): ChaoxingDao
+    abstract fun chaoxingTaskBlacklistDao(): ChaoxingTaskBlacklistDao
     abstract fun studyCountdownDao(): StudyCountdownDao
     abstract fun quizBankDao(): QuizBankDao
     abstract fun quizQuestionDao(): QuizQuestionDao
@@ -660,6 +687,13 @@ abstract class CampusLinkDatabase : RoomDatabase() {
             }
         }
 
+        /** v14 → v15：新增学习通课程黑名单表；旧数据全部保留 */
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MigrationV14V15.STATEMENTS.forEach(db::execSQL)
+            }
+        }
+
         @Volatile
         private var instance: CampusLinkDatabase? = null
 
@@ -675,7 +709,7 @@ abstract class CampusLinkDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

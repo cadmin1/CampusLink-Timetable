@@ -304,4 +304,19 @@ class ChaoxingBankSyncTest {
         val planAll = ChaoxingBankSyncPlan.plan(listOf(existing), listOf(newG), "u1")
         assertEquals(1, planAll.removals.size)
     }
+
+    @Test
+    fun `黑名单主键按账号与任务标识确定性生成`() {
+        val k1 = ChaoxingBankMapper.bankSourceKey(task(detailUrl = "https://x/work?courseId=267335333&workId=111"))
+        val k2 = ChaoxingBankMapper.bankSourceKey(task(detailUrl = "https://x/work?courseId=267335333&workId=111&enc=changed"))
+        // enc 会刷新变化，黑名单键只看 workId
+        assertEquals(k1, k2)
+        val id1 = ChaoxingBankMapper.blacklistId("u1", k1)
+        val id2 = ChaoxingBankMapper.blacklistId("u2", k1)
+        assertTrue(id1.startsWith("CBK-"))
+        assertEquals(id1, ChaoxingBankMapper.blacklistId("u1", k2))
+        assertNotEquals(id1, id2)
+        assertEquals("267335333", ChaoxingBankMapper.courseIdOfTaskKey(k1))
+        assertEquals("", ChaoxingBankMapper.courseIdOfTaskKey("not-a-task-key"))
+    }
 }

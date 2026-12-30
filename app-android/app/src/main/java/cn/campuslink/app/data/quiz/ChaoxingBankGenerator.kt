@@ -8,6 +8,7 @@ import cn.campuslink.app.data.chaoxing.ChaoxingQuestion
 import cn.campuslink.app.data.chaoxing.ChaoxingWorkParser
 import cn.campuslink.app.data.local.CampusLinkDatabase
 import cn.campuslink.app.data.local.ChaoxingTask
+import cn.campuslink.app.data.local.ChaoxingTaskBlacklist
 import cn.campuslink.app.data.local.QuizBank
 import cn.campuslink.app.data.local.QuizQuestion
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,10 @@ data class GenerateResult(
     val imagesFailed: Int = 0,
     /** 本次覆盖到的作业/考试数量（新增或更新过的） */
     val taskCount: Int = 0,
+    /** 被课程黑名单跳过、没有加入题库的任务数 */
+    val skippedBlacklisted: Int = 0,
+    /** 同步时发现但已在黑名单里、没有加入的任务数 */
+    val blacklistedCount: Int = 0,
 )
 
 /**
@@ -80,6 +85,7 @@ class ChaoxingBankGenerator(
     private val wrongDao = db.quizWrongDao()
     private val favoriteDao = db.quizFavoriteDao()
     private val chaoxingDao = db.chaoxingDao()
+    private val blacklistDao = db.chaoxingTaskBlacklistDao()
 
     /** 单题最多下载几张配图、单次生成最多下载多少张，避免拖慢整体 */
     private val maxImagesPerQuestion = 4
@@ -137,8 +143,13 @@ class ChaoxingBankGenerator(
             // 2) 已覆盖的任务标识
             val coveredTaskKeys = existingQuestions.mapNotNull { q -> q.sourceKey?.let { ChaoxingBankMapper.taskKeyOf(it) } }.toSet()
 
+            // 2b) 课程黑名单：用户标记为「无用、不加入题库」的作业/考试，本次直接跳过
+            val blacklistedKeys = blacklistDao.taskKeysOfCourse(owner, courseId).toSet()
+            val eligibleTasks = tasks.filter { ChaoxingBankMapper.bankSourceKey(it) !in blacklistedKeys }
+            val skippedBlacklisted = tasks.size - eligibleTasks.size
+
             // 3) 决定这次要抓哪些任务
-            val toFetch = if (onlyMissing) tasks.filter { ChaoxingBankMapper.bankSourceKey(it) !in coveredTaskKeys } else tasks
+            val toFetch = if (onlyMissing) eligibleTasks.filter { ChaoxingBankMapper.bankSourceKey(it) !in coveredTaskKeys } else eligibleTasks
 
             // 4) 逐个任务抓详情 → 映射题目
             val generated = mutableListOf<GeneratedQuestion>()
@@ -371,6 +382,7 @@ class ChaoxingBankGenerator(
                     total = finalQuestions.size,
                     imagesFailed = imagesFailed,
                     taskCount = fetchedTaskKeys.size,
+                    skippedBlacklisted = skippedBlacklisted,
                 ),
             )
         } catch (e: CancellationException) {
@@ -461,7 +473,11 @@ class ChaoxingBankGenerator(
         val existing = questionDao.allByBankIncludingDeleted(bank.bankId, owner)
             .filter { it.deletedAt == null && it.source == QuizQuestion.SOURCE_CHAOXING && !it.sourceKey.isNullOrBlank() }
         val covered = existing.mapNotNull { q -> q.sourceKey?.let { ChaoxingBankMapper.taskKeyOf(it) } }.toSet()
-        val newTasks = tasks.filter { ChaoxingBankMapper.bankSourceKey(it) !in covered && it.detailUrl?.isNotBlank() == true }
+        // 课程黑名单：已标记「不加入」的任务同步时不抓、不添加
+        val blacklisted = blacklistDao.taskKeysOfCourse(owner, courseId).toSet()
+        val notCovered = tasks.filter { ChaoxingBankMapper.bankSourceKey(it) !in covered }
+        val blacklistedNew = notCovered.count { ChaoxingBankMapper.bankSourceKey(it) in blacklisted }
+        val newTasks = notCovered.filter { ChaoxingBankMapper.bankSourceKey(it) !in blacklisted && it.detailUrl?.isNotBlank() == true }
 
         if (newTasks.isEmpty()) {
             return Result.success(
@@ -476,6 +492,7 @@ class ChaoxingBankGenerator(
                     noAnswerCount = 0,
                     total = existing.size,
                     taskCount = 0,
+                    blacklistedCount = blacklistedNew,
                 ),
             )
         }
@@ -496,8 +513,54 @@ class ChaoxingBankGenerator(
             taskIndex = taskIndex,
             taskTotal = taskTotal,
             onProgress = onProgress,
+        ).map { it.copy(blacklistedCount = blacklistedNew) }
+    }
+
+    // ------------------------------------------------------------------
+    // 课程黑名单：按课程记录「无用、不加入题库」的作业/考试
+    // ------------------------------------------------------------------
+
+    /** 某门课的黑名单任务标识集合 */
+    suspend fun blacklistedTaskKeys(owner: String, courseId: String): Set<String> =
+        blacklistDao.taskKeysOfCourse(owner, courseId).toSet()
+
+    /** 账号下全部黑名单任务标识（生成页过滤候选用） */
+    suspend fun blacklistedTaskKeysFor(owner: String): Set<String> =
+        blacklistDao.all(owner).map { it.taskKey }.toSet()
+
+    /** 全部黑名单（按账号） */
+    suspend fun allBlacklisted(owner: String) = blacklistDao.all(owner)
+
+    /** 把任务加入课程黑名单；已存在则更新标题等展示信息（保持原 createdAt） */
+    suspend fun addToBlacklist(owner: String, task: ChaoxingTask) {
+        val taskKey = ChaoxingBankMapper.bankSourceKey(task)
+        val courseId = task.courseId.ifBlank { ChaoxingBankMapper.courseIdOfTaskKey(taskKey) }
+        val old = blacklistDao.byCourse(owner, courseId).firstOrNull { it.taskKey == taskKey }
+        blacklistDao.upsert(
+            ChaoxingTaskBlacklist(
+                blacklistId = ChaoxingBankMapper.blacklistId(owner, taskKey),
+                ownerUserId = owner,
+                courseId = courseId,
+                taskKey = taskKey,
+                courseName = task.courseName,
+                kind = task.kind,
+                title = task.title,
+                createdAt = old?.createdAt ?: Instant.now().toEpochMilli(),
+            ),
         )
     }
+
+    suspend fun removeFromBlacklist(owner: String, taskKey: String) {
+        blacklistDao.remove(owner, taskKey)
+    }
+
+    suspend fun clearBlacklist(owner: String, courseId: String) {
+        blacklistDao.clearCourse(owner, courseId)
+    }
+
+    /** 某门课当前缓存的任务（生成页/题库详情展示「可加入黑名单」用） */
+    suspend fun tasksOfCourse(courseId: String): List<ChaoxingTask> =
+        chaoxingDao.all().filter { it.courseId == courseId }
 
     private fun buildImageJobs(questions: List<ChaoxingQuestion>): List<String> {
         val out = mutableListOf<String>()
