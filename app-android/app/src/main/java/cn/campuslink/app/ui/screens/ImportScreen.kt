@@ -244,13 +244,14 @@ private fun SelectPane(error: String?, onPick: () -> Unit, onClose: () -> Unit) 
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(Tok.Space.sm))
-        AppButton(
-            text = "取消",
-            onClick = onClose,
-            modifier = Modifier.fillMaxWidth(),
-            kind = AppButtonKind.Text,
-        )
+        Spacer(Modifier.height(Tok.Space.xs))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            AppButton(
+                text = "取消",
+                onClick = onClose,
+                kind = AppButtonKind.Text,
+            )
+        }
 
         Spacer(Modifier.height(Tok.Space.lg))
         AppCallout(

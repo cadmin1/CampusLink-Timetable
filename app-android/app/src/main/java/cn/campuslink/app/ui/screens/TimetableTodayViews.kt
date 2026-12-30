@@ -198,9 +198,9 @@ internal fun EmptyTimetable(onAdd: () -> Unit, onImport: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = Tok.Space.md),
-            shape = RoundedCornerShape(28.dp),
+            shape = Tok.Radii.lgShape,
             color = AppColor.surface(),
-            shadowElevation = 2.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, AppColor.separator().copy(alpha = 0.55f)),
         ) {
             Column(
                 Modifier

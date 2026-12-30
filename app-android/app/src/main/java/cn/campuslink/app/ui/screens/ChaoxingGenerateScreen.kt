@@ -238,14 +238,14 @@ fun ChaoxingGenerateScreen(
                                     Text(
                                         "${selectedTasks.size}",
                                         color = AppColor.onAccent(),
-                                        style = Tok.TypeScale.display.copy(fontSize = 40.sp, lineHeight = 44.sp),
+                                        style = Tok.TypeScale.display.copy(fontSize = 28.sp, lineHeight = 32.sp),
                                     )
-                                    Spacer(Modifier.width(Tok.Space.md))
+                                    Spacer(Modifier.width(Tok.Space.sm))
                                     Text(
                                         "项已选 · 覆盖 $selectedCoursesCount 门课程",
                                         style = Tok.TypeScale.callout,
                                         color = AppColor.onAccent().copy(alpha = 0.9f),
-                                        modifier = Modifier.padding(bottom = 6.dp),
+                                        modifier = Modifier.padding(bottom = 4.dp),
                                     )
                                 }
                                 Spacer(Modifier.height(Tok.Space.lg))

@@ -96,7 +96,8 @@ private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
  * 这正是"没有大局观"的来源。三格是下限：再窄课程名就要折成三行，
  * 卡片高度失控，反而更难扫。
  */
-private const val SLOT_FRACTION = 0.30f
+/** 每格宽度占屏宽的比例：34% 让长课程名少折行，仍能一屏看到两格半到三格 */
+private const val SLOT_FRACTION = 0.34f
 
 /** 卡片之间的缝。轨道不在这里断开，所以它是"卡片之间的缝"，不是"轴断了一截" */
 private val SLOT_GAP = Tok.Space.sm
@@ -1062,8 +1063,9 @@ private fun TaskCard(
                 task.courseName,
                 style = Tok.TypeScale.micro,
                 color = AppText.secondary(),
-                // 用户明确要求课程名完整显示：截断成"高等数学（上）…"
-                // 会让用户分不清是哪门课。标题才做两行限制。
+                // 用户要求课程名尽量完整：长到 3 行还没完才省略，避免把卡片撑得过高
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 

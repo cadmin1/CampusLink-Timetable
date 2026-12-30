@@ -267,7 +267,10 @@ fun AppButton(
         Box(
             Modifier
                 // 行内文字按钮（Text）按内容宽度收紧：之前无条件 fillMaxWidth 会让
-                // 顶栏/列表里的「退出」「刷新」被拉成通栏大按钮（实测）
+                // 顶栏/列表里的「退出」「刷新」被拉成通栏大按钮（实测）。
+                // 注意：调用方也不要给 Text 按钮传 fillMaxWidth()/weight() ——
+                // Surface 会把最小宽度传给内容，透明底的文字按钮被撑满整行后
+                // 会变成一条居中的孤零零文字，既不像按钮也不像正文（导入页「取消」曾如此）。
                 .then(if (isText) Modifier else Modifier.fillMaxWidth())
                 .pressableClick(onClick = onClick, enabled = active, pressedScale = 0.97f)
                 .heightIn(min = minH)
@@ -286,6 +289,46 @@ fun AppButton(
             } else {
                 Text(text, style = Tok.TypeScale.button, color = fg, maxLines = 1)
             }
+        }
+    }
+}
+
+/**
+ * 紧凑按钮：卡片内 / 列表行内 / 小徽标位使用。
+ *
+ * 和 [AppButton] 的分工：AppButton 是页面级主/次操作（52dp 高、通栏），
+ * 这个 36dp 高、按内容收紧宽度，视觉轻一档，用于「+ 新建题库」「去生成」
+ * 「开始刷题」这类嵌在卡片里的操作。全 App 的紧凑按钮都走这里，不再各自手绘。
+ */
+@Composable
+fun AppCompactButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    enabled: Boolean = true,
+    minHeight: androidx.compose.ui.unit.Dp = 36.dp,
+) {
+    val bg = if (primary) AppColor.accent() else AppColor.accentSubtle()
+    val fg = if (primary) AppColor.onAccent() else AppColor.accent()
+    Surface(
+        modifier = modifier.heightIn(min = minHeight),
+        shape = Tok.Radii.mdShape,
+        color = if (enabled) bg else AppColor.inset(),
+    ) {
+        Box(
+            Modifier
+                .pressableClick(onClick = onClick, enabled = enabled, pressedScale = 0.97f)
+                .heightIn(min = minHeight)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) fg else AppText.tertiary(),
+                maxLines = 1,
+            )
         }
     }
 }

@@ -94,6 +94,7 @@ import cn.campuslink.app.ui.theme.AppColor
 import cn.campuslink.app.ui.theme.AppButton
 import cn.campuslink.app.ui.theme.AppButtonKind
 import cn.campuslink.app.ui.theme.AppCard
+import cn.campuslink.app.ui.theme.AppIconButton
 import cn.campuslink.app.ui.theme.Tok
 import cn.campuslink.app.ui.theme.pressableClick
 import cn.campuslink.app.ui.theme.AppCollapsingHeader
@@ -545,37 +546,19 @@ private fun ChaoxingSection(
                     color = AppColor.accent(),
                 )
             } else if (state.loggedIn) {
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(AppColor.accentSubtle())
-                        .pressableClick(onClick = onRefresh, pressedScale = 0.92f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = "刷新学习通",
-                        tint = AppColor.accent(),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Spacer(Modifier.width(Tok.Space.xs))
+                AppIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "刷新学习通",
+                    onClick = onRefresh,
+                    tint = AppColor.accent(),
+                )
                 Box {
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .pressableClick(onClick = { moreOpen = true }, pressedScale = 0.92f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.MoreHoriz,
-                            contentDescription = "学习通更多操作",
-                            tint = AppText.secondary(),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    AppIconButton(
+                        icon = Icons.Rounded.MoreHoriz,
+                        contentDescription = "学习通更多操作",
+                        onClick = { moreOpen = true },
+                        tint = AppText.secondary(),
+                    )
                     DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                         DropdownMenuItem(
                             text = { Text("刷新学习通", style = Tok.TypeScale.body) },
@@ -1570,7 +1553,7 @@ private fun TodoEditorDialog(
                     // 时刻现在只能从选择器来，格式一定合法；
                     // 保留这个判断是为了兼容编辑历史数据
                     (time.isBlank() || TimeFormat.parse(time) != null),
-            kind = AppButtonKind.Text,
+            kind = AppButtonKind.Primary,
         )
         },
         dismissButton = { AppButton(text = "取消", onClick = onDismiss, kind = AppButtonKind.Text) },

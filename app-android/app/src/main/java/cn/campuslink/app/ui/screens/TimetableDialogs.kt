@@ -118,7 +118,7 @@ fun ConflictDialog(
                 }
             }
         },
-        confirmButton = { AppButton(text = "仍然保存", onClick = onSaveAnyway, kind = AppButtonKind.Text) },
+        confirmButton = { AppButton(text = "仍然保存", onClick = onSaveAnyway, kind = AppButtonKind.Primary) },
         dismissButton = { AppButton(text = "返回修改", onClick = onDismiss, kind = AppButtonKind.Text) },
     )
 }
@@ -521,7 +521,7 @@ fun OverrideDialog(
                     style = Tok.TypeScale.callout,
                 )
             },
-            confirmButton = { AppButton(text = "知道了", onClick = onDismiss, kind = AppButtonKind.Text) },
+            confirmButton = { AppButton(text = "知道了", onClick = onDismiss, kind = AppButtonKind.Primary) },
         )
         return
     }
@@ -789,14 +789,18 @@ fun TermDialog(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                AppButton(text = "＋ 新建学期", onClick = { creating = true }, kind = AppButtonKind.Text, modifier = Modifier.fillMaxWidth())
+                AppButton(
+                    text = "＋ 新建学期",
+                    onClick = { creating = true },
+                    kind = AppButtonKind.Text,
+                )
                 current?.let {
                     AppButton(
                         text = "设置开学日",
                         onClick = { editingStart = it.startDate ?: "" },
                         kind = AppButtonKind.Text,
-                        modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(Tok.Space.xs))
                     AppButton(
                         text = "删除当前学期（课程会保留）",
                         onClick = { onDelete(it.termId) },

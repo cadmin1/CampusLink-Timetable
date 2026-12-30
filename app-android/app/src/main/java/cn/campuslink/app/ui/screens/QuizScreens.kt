@@ -57,6 +57,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -335,15 +336,11 @@ fun QuizHomeScreen(
                                     Text("从学习通作业 / 考试生成题库", style = Tok.TypeScale.headline.copy(fontSize = 15.sp), color = AppText.primary(), maxLines = 1)
                                     Text("自动抓题与答案 · 增量更新", style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 1)
                                 }
-                                Box(
-                                    Modifier
-                                        .heightIn(min = 32.dp)
-                                        .background(accent, Tok.Radii.mdShape)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("去生成", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppColor.onAccent(), maxLines = 1)
-                                }
+                                cn.campuslink.app.ui.theme.AppCompactButton(
+                                    text = "去生成",
+                                    onClick = onOpenChaoxingGenerate,
+                                    minHeight = 32.dp,
+                                )
                             }
                         }
                         // 分享码导入：页面上只留一行轻入口，点开二级底部弹窗再输入（保持首页清爽）
@@ -505,16 +502,11 @@ fun QuizHomeScreen(
                         }
                         Spacer(Modifier.width(Tok.Space.sm))
                     }
-                    Box(
-                        Modifier
-                            .heightIn(min = 36.dp)
-                            .background(accent, Tok.Radii.mdShape)
-                            .pressableClick(onClick = { createDialog = true })
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("+ 新建题库", style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.Bold), color = AppColor.onAccent())
-                    }
+                    cn.campuslink.app.ui.theme.AppCompactButton(
+                        text = "+ 新建题库",
+                        onClick = { createDialog = true },
+                        minHeight = 36.dp,
+                    )
                 }
                 }
                 // 课程筛选只在展开到一定高度后出现：静止浅层只露标题行，不把筛选条挤到胶囊下面
@@ -772,16 +764,16 @@ private fun CompactActionChip(
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = modifier.heightIn(min = 76.dp).pressableClick(onClick = onClick, pressedScale = 0.98f),
+        modifier = modifier.heightIn(min = 64.dp).pressableClick(onClick = onClick, pressedScale = 0.98f),
         shape = Tok.Radii.mdShape,
         color = AppColor.surface(),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = Tok.Space.sm, vertical = Tok.Space.md),
+            Modifier.fillMaxWidth().padding(horizontal = Tok.Space.sm, vertical = Tok.Space.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(Tok.Space.xs))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.height(2.dp))
             Text(title, style = Tok.TypeScale.caption.copy(fontWeight = FontWeight.SemiBold), color = AppText.primary(), maxLines = 1)
             Text(subtitle, style = Tok.TypeScale.micro, color = AppText.tertiary(), maxLines = 1)
         }
@@ -1173,29 +1165,29 @@ private fun PublicBankPreviewSheet(
         pendingExport = null
     }
 
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = AppColor.raised(),
-    ) {
+    AppSheet(onDismiss = onDismiss) {
         Column(
             Modifier
-                .fillMaxHeight(0.88f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.86f).dp),
         ) {
             // ---------- 顶部标题与元信息 ----------
             Column(Modifier.fillMaxWidth().padding(horizontal = Tok.Space.page)) {
-                Text(
-                    preview.name.ifBlank { "题库预览" },
-                    style = Tok.TypeScale.title.copy(fontSize = 19.sp),
-                    color = AppText.primary(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                preview.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                    Spacer(Modifier.height(4.dp))
-                    Text(desc, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            preview.name.ifBlank { "题库预览" },
+                            style = Tok.TypeScale.title.copy(fontSize = 19.sp),
+                            color = AppText.primary(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        preview.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(desc, style = Tok.TypeScale.caption, color = AppText.secondary(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    AppIconButton(Icons.Rounded.Close, "关闭预览", onClick = onDismiss)
                 }
                 Spacer(Modifier.height(Tok.Space.sm))
                 // 统计行 + 显示答案开关
@@ -1297,7 +1289,7 @@ private fun PublicBankPreviewSheet(
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = Tok.Space.page, vertical = Tok.Space.xs),
+                            contentPadding = PaddingValues(horizontal = Tok.Space.xs, vertical = Tok.Space.xs),
                             verticalArrangement = Arrangement.spacedBy(Tok.Space.sm),
                         ) {
                             itemsIndexed(filtered, key = { _, q -> q.questionId }) { i, q ->
@@ -1314,8 +1306,7 @@ private fun PublicBankPreviewSheet(
                 Modifier
                     .fillMaxWidth()
                     .background(AppColor.raised())
-                    .padding(horizontal = Tok.Space.page, vertical = Tok.Space.sm)
-                    .navigationBarsPadding(),
+                    .padding(horizontal = Tok.Space.xs, vertical = Tok.Space.sm),
             ) {
                 exportMsg?.let {
                     Text(it, style = Tok.TypeScale.caption, color = AppColor.success(), modifier = Modifier.padding(bottom = 4.dp))
@@ -1664,11 +1655,11 @@ private fun FormatSampleDialog(onDismiss: () -> Unit) {
             }
         }
     }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        AppCard {
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("题库格式示例") },
+        text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("题库格式示例", style = Tok.TypeScale.title, color = AppText.primary())
-                Spacer(Modifier.height(Tok.Space.xs))
                 Text(
                     "照着下面的格式改几行，就能生成自己的题库文件，在「导入」里选择即可。",
                     style = Tok.TypeScale.caption,
@@ -1709,7 +1700,7 @@ private fun FormatSampleDialog(onDismiss: () -> Unit) {
                     Text(it, style = Tok.TypeScale.caption, color = AppColor.success())
                 }
                 Spacer(Modifier.height(Tok.Space.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), modifier = Modifier.fillMaxWidth()) {
                     AppButton(
                         "导出 CSV",
                         onClick = { saveCsv.launch(QuizSampleTemplates.FILE_NAME_CSV) },
@@ -1723,11 +1714,12 @@ private fun FormatSampleDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(Tok.Space.xs))
-                AppButton("关闭", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
             }
-        }
-    }
+        },
+        confirmButton = {
+            AppButton("关闭", onClick = onDismiss, kind = AppButtonKind.Text)
+        },
+    )
 }
 
 private fun bankVisibilityLabel(v: String): String = when (v) {
@@ -1748,15 +1740,11 @@ private fun CreateBankDialog(
     var name by remember { mutableStateOf(initialName) }
     var desc by remember { mutableStateOf(initialDesc) }
     var course by remember { mutableStateOf(initialCourse) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        AppCard {
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initialName.isBlank()) "新建题库" else "编辑题库") },
+        text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    if (initialName.isBlank()) "新建题库" else "编辑题库",
-                    style = Tok.TypeScale.title,
-                    color = AppText.primary(),
-                )
-                Spacer(Modifier.height(Tok.Space.md))
                 AppField(value = name, onValueChange = { name = it }, label = "题库名称", placeholder = "例如：数据结构期末")
                 Spacer(Modifier.height(Tok.Space.md))
                 AppField(value = desc, onValueChange = { desc = it }, label = "说明（可选）", singleLine = false)
@@ -1782,33 +1770,34 @@ private fun CreateBankDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(Tok.Space.lg))
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), modifier = Modifier.fillMaxWidth()) {
-                    AppButton("取消", onClick = onDismiss, kind = AppButtonKind.Text, modifier = Modifier.weight(1f))
-                    AppButton(
-                        "保存",
-                        onClick = {
-                            onConfirm(
-                                name,
-                                desc.ifBlank { null },
-                                course.trim().takeIf { it.isNotEmpty() },
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
             }
-        }
-    }
+        },
+        confirmButton = {
+            AppButton(
+                "保存",
+                onClick = {
+                    onConfirm(
+                        name,
+                        desc.ifBlank { null },
+                        course.trim().takeIf { it.isNotEmpty() },
+                    )
+                },
+                enabled = name.isNotBlank(),
+            )
+        },
+        dismissButton = {
+            AppButton("取消", onClick = onDismiss, kind = AppButtonKind.Text)
+        },
+    )
 }
 
 @Composable
 private fun ShareDialog(share: QuizShare?, error: String?, onDismiss: () -> Unit, onRevoke: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        AppCard {
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("分享题库") },
+        text = {
             Column {
-                Text("分享题库", style = Tok.TypeScale.title, color = AppText.primary())
-                Spacer(Modifier.height(Tok.Space.sm))
                 if (error != null) {
                     AppCallout(text = "生成分享码失败：$error", kind = CalloutKind.Error)
                 } else if (share == null) {
@@ -1827,16 +1816,17 @@ private fun ShareDialog(share: QuizShare?, error: String?, onDismiss: () -> Unit
                         kind = CalloutKind.Info,
                     )
                 }
-                Spacer(Modifier.height(Tok.Space.lg))
-                Row(horizontalArrangement = Arrangement.spacedBy(Tok.Space.sm), modifier = Modifier.fillMaxWidth()) {
-                    if (share != null) {
-                        AppButton("撤销分享", onClick = onRevoke, kind = AppButtonKind.Danger, modifier = Modifier.weight(1f))
-                    }
-                    AppButton("关闭", onClick = onDismiss, modifier = Modifier.weight(1f))
-                }
             }
-        }
-    }
+        },
+        confirmButton = {
+            AppButton("关闭", onClick = onDismiss, kind = AppButtonKind.Text)
+        },
+        dismissButton = if (share != null) {
+            { AppButton("撤销分享", onClick = onRevoke, kind = AppButtonKind.Danger) }
+        } else {
+            null
+        },
+    )
 }
 
 /** 学习模式：直接展示所有题目和答案，支持题型筛选与搜索 */
