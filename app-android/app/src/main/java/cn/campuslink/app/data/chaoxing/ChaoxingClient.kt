@@ -631,6 +631,47 @@ class ChaoxingClient(
     )
 
     /**
+     * 只抓一门课当前的作业 + 考试列表（不抓章节、不算分数）。
+     *
+     * 给「课程题库的同步更新」用：拿它和学习通对比，找出题库里还没有的新作业/新考试。
+     * classId/cpi 来自本地 `chaoxing_course` 表（刷新待办时写入）。
+     */
+    suspend fun fetchCourseTasks(
+        courseId: String,
+        classId: String,
+        cpi: String?,
+        courseTitle: String = "",
+    ): Result<List<ParsedTask>> = withContext(Dispatchers.IO) {
+        val cookieStr = cookie()
+        if (cookieStr.isNullOrBlank()) {
+            return@withContext Result.failure(ChaoxingException("未登录学习通", expired = true))
+        }
+        try {
+            val c = CourseRef(
+                courseId = courseId,
+                classId = classId,
+                cpi = cpi,
+                enc = null,
+                openc = null,
+                title = courseTitle,
+                teacher = null,
+            )
+            val params = resolveParams(c)
+                ?: return@withContext Result.failure(ChaoxingException("读取课程信息失败，请先到待办页刷新学习通", expired = false))
+            val work = fetchWork(c, params)
+                ?: return@withContext Result.failure(ChaoxingException("读取作业列表失败，请稍后重试", expired = false))
+            val exam = fetchExam(c, params)
+                ?: return@withContext Result.failure(ChaoxingException("读取考试列表失败，请稍后重试", expired = false))
+            Result.success(work + exam)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "读取课程任务列表失败: ${e.javaClass.simpleName}")
+            Result.failure(ChaoxingException("读取课程任务列表失败：${e.message ?: "未知错误"}", expired = false))
+        }
+    }
+
+    /**
      * 抓一门课。
      *
      * 未开课的课直接返回空：它没有任何作业/考试，也不该被算作失败。

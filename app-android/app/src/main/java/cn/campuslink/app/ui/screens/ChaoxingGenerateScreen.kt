@@ -347,8 +347,8 @@ fun ChaoxingGenerateScreen(
                     } else {
                         AppButton(
                             text = if (selectedTasks.isEmpty()) "请先选择作业或考试"
-                            else if (selectedTasks.size == 1) "生成题库（已选 1 项）"
-                            else "批量生成题库（已选 ${selectedTasks.size} 项）",
+                            else if (selectedCoursesCount == 1) "生成课程题库（已选 ${selectedTasks.size} 项）"
+                            else "生成课程题库（${selectedCoursesCount} 门课 · ${selectedTasks.size} 项）",
                             onClick = vm::startGenerate,
                             enabled = selectedTasks.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),

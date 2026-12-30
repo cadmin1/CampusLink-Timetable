@@ -25,11 +25,21 @@ object ChaoxingBankMapper {
 
     const val SOURCE_PREFIX = "CHAOXING"
 
+    /** 课程级题库来源标识前缀：`CHAOXING:COURSE:{courseId}`，一门课一个题库 */
+    const val COURSE_PREFIX = "CHAOXING:COURSE:"
+
     private val WORK_ID = Regex("""[?&](?:workId|workid)=([^&#]+)""")
     private val EXAM_ID = Regex("""[?&](?:examId|examid)=([^&#]+)""")
     private val COURSE_ID = Regex("""[?&](?:courseId|courseid)=([^&#]+)""")
 
-    /** 题库来源标识：课程 + 类型 + 作业/考试 id */
+    /** 课程级题库来源标识（一门课一个题库，作业/考试题目合并进来） */
+    fun courseBankSourceKey(courseId: String): String = "$COURSE_PREFIX$courseId"
+
+    /** 从课程级题库 sourceKey 解析出 courseId；不是课程级返回 null */
+    fun courseIdOf(bankSourceKey: String?): String? =
+        bankSourceKey?.takeIf { it.startsWith(COURSE_PREFIX) }?.removePrefix(COURSE_PREFIX)?.takeIf { it.isNotBlank() }
+
+    /** 单个作业/考试的来源标识：`CHAOXING:{courseId}:{kind}:{workId|examId}`，也用作题目的前缀 */
     fun bankSourceKey(task: ChaoxingTask): String {
         val url = task.detailUrl.orEmpty()
         val workId = WORK_ID.find(url)?.groupValues?.getOrNull(1)
@@ -37,6 +47,14 @@ object ChaoxingBankMapper {
         val courseId = task.courseId.ifBlank { COURSE_ID.find(url)?.groupValues?.getOrNull(1).orEmpty() }
         val stable = workId?.takeIf { it.isNotBlank() } ?: "T" + sha256Hex(task.title).take(16)
         return "$SOURCE_PREFIX:$courseId:${task.kind}:$stable"
+    }
+
+    /** 从题目 sourceKey 里取出所属任务标识（`CHAOXING:{courseId}:{kind}:{stable}`） */
+    fun taskKeyOf(questionSourceKey: String): String {
+        val idxQ = questionSourceKey.indexOf(":Q:")
+        val idxH = questionSourceKey.indexOf(":H:")
+        val cut = listOf(idxQ, idxH).filter { it > 0 }.minOrNull() ?: return questionSourceKey
+        return questionSourceKey.substring(0, cut)
     }
 
     /** 题目来源标识：优先页面题目 id，否则题干哈希 */
@@ -189,6 +207,12 @@ object ChaoxingBankSyncPlan {
         existing: List<QuizQuestion>,
         incoming: List<GeneratedQuestion>,
         owner: String,
+        /**
+         * 只允许对这些任务（`taskKeyOf(sourceKey)`）里的「来源里消失的题」做软删。
+         * 同步更新只抓了新增的任务时，旧任务的题不在 incoming 里，不能误删；
+         * 传 null 表示全部旧题都可被判定移除（兼容旧调用与单测）。
+         */
+        removableTaskKeys: Set<String>? = null,
     ): GeneratedSyncPlan {
         val unique = incoming.distinctBy { it.sourceKey }
         val byKey = existing.filter { !it.sourceKey.isNullOrBlank() }.associateBy { it.sourceKey!! }
@@ -223,7 +247,8 @@ object ChaoxingBankSyncPlan {
             q.deletedAt == null &&
                 !q.sourceKey.isNullOrBlank() &&
                 q.source == QuizQuestion.SOURCE_CHAOXING &&
-                q.sourceKey !in incomingKeys
+                q.sourceKey !in incomingKeys &&
+                (removableTaskKeys == null || ChaoxingBankMapper.taskKeyOf(q.sourceKey!!) in removableTaskKeys)
         }
         return GeneratedSyncPlan(inserts = inserts, updates = updates, unchanged = unchanged, removals = removals)
     }

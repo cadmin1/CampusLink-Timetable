@@ -267,4 +267,41 @@ class ChaoxingBankSyncTest {
         assertNotEquals(h1, h2)
         assertEquals(h1, ChaoxingBankMapper.contentHash(" 题干 ", emptyList()))
     }
+
+    @Test
+    fun `课程题库来源标识与任务标识解析`() {
+        val key = ChaoxingBankMapper.courseBankSourceKey("268328907")
+        assertEquals("CHAOXING:COURSE:268328907", key)
+        assertEquals("268328907", ChaoxingBankMapper.courseIdOf(key))
+        // 旧单任务标识不是课程题库
+        assertEquals(null, ChaoxingBankMapper.courseIdOf("CHAOXING:268328907:EXAM:T123"))
+        assertEquals(null, ChaoxingBankMapper.courseIdOf(null))
+
+        val t1 = ChaoxingBankMapper.bankSourceKey(task(title = "作业一", detailUrl = "https://x/work?courseId=267335333&workId=111"))
+        val t2 = ChaoxingBankMapper.bankSourceKey(task(title = "考试一", kind = ChaoxingTask.KIND_EXAM, detailUrl = "https://x/exam?courseId=267335333&examId=222"))
+        val k1 = ChaoxingBankMapper.questionSourceKey(t1, cq(qid = "q1"), 0)
+        val k2 = ChaoxingBankMapper.questionSourceKey(t2, cq(qid = "q1"), 0)
+        // 同一课程下两个任务的同题号题目，sourceKey 不同（靠 taskKey 前缀区分）
+        assertNotEquals(k1, k2)
+        assertEquals(t1, ChaoxingBankMapper.taskKeyOf(k1))
+        assertEquals(t2, ChaoxingBankMapper.taskKeyOf(k2))
+        val hashKey = ChaoxingBankMapper.questionSourceKey(t1, cq(qid = "", stem = "无题号题"), 3)
+        assertEquals(t1, ChaoxingBankMapper.taskKeyOf(hashKey))
+    }
+
+    @Test
+    fun `同步只抓新任务时不删除旧任务的题`() {
+        val oldTask = ChaoxingBankMapper.bankSourceKey(task(title = "旧作业", detailUrl = "https://x/work?courseId=267335333&workId=111"))
+        val newTask = ChaoxingBankMapper.bankSourceKey(task(title = "新考试", kind = ChaoxingTask.KIND_EXAM, detailUrl = "https://x/exam?courseId=267335333&examId=222"))
+        val oldG = generated(oldTask, cq(qid = "1"), 0)
+        val existing = oldG.model.toEntity("u1", "SYNCED", sourceKey = oldG.sourceKey)
+        val newG = generated(newTask, cq(qid = "2"), 0)
+        // 只抓了新任务，可移除范围只限新任务 → 旧任务的题不能被删
+        val plan = ChaoxingBankSyncPlan.plan(listOf(existing), listOf(newG), "u1", removableTaskKeys = setOf(newTask))
+        assertTrue(plan.removals.isEmpty())
+        assertEquals(1, plan.inserts.size)
+        // 不传 removableTaskKeys（旧行为）：旧题会被判定移除
+        val planAll = ChaoxingBankSyncPlan.plan(listOf(existing), listOf(newG), "u1")
+        assertEquals(1, planAll.removals.size)
+    }
 }

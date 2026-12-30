@@ -670,7 +670,8 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
     }
 
     /**
-     * 开始生成：逐条抓取并增量写入本地题库。
+     * 开始生成：按课程合并生成题库（一门课一个题库）。
+     * 选中的作业/考试按 courseId 分组，每组调用一次 [ChaoxingBankGenerator.generateCourse]。
      * 进度通过 [QuizUiState.generate] 暴露给界面进度条；可随时 [cancelGenerate]。
      */
     fun startGenerate() {
@@ -682,6 +683,8 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
         }
         if (generateJob?.isActive == true) return
         val owner = st.owner
+        // 按课程分组：同一门课的作业/考试合并成一个题库
+        val groups = selected.groupBy { it.courseId.ifBlank { it.courseName } }.values.toList()
         _state.update {
             it.copy(
                 generate = ChaoxingGenerateUiState(
@@ -689,8 +692,8 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                     stage = cn.campuslink.app.data.quiz.GenerateStage.FETCH,
                     message = "准备中…",
                     taskIndex = 1,
-                    taskTotal = selected.size,
-                    taskTitle = selected.first().title,
+                    taskTotal = groups.size,
+                    taskTitle = groups.firstOrNull()?.firstOrNull()?.let { g -> g.courseName.ifBlank { g.title } }.orEmpty(),
                 ),
             )
         }
@@ -698,22 +701,26 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
             val results = mutableListOf<cn.campuslink.app.data.quiz.GenerateResult>()
             val errors = mutableListOf<String>()
             var needLogin = false
-            selected.forEachIndexed { index, task ->
+            groups.forEachIndexed { index, tasks ->
                 val idx = index + 1
+                val courseId = tasks.first().courseId.ifBlank { tasks.first().courseName }
+                val courseName = tasks.first().courseName.ifBlank { "未分类课程" }
                 if (needLogin) {
-                    errors += "「${task.title}」：学习通登录已过期，已跳过"
+                    errors += "「$courseName」：学习通登录已过期，已跳过"
                     return@forEachIndexed
                 }
                 _state.update { s ->
-                    s.copy(generate = s.generate.copy(taskIndex = idx, taskTitle = task.title, current = 0, total = 0))
+                    s.copy(generate = s.generate.copy(taskIndex = idx, taskTitle = courseName, current = 0, total = 0))
                 }
-                val result = generator.generate(
+                val result = generator.generateCourse(
                     owner = owner,
-                    task = task,
+                    courseId = courseId,
+                    courseName = courseName,
+                    tasks = tasks,
                     taskIndex = idx,
-                    taskTotal = selected.size,
+                    taskTotal = groups.size,
                 ) { p ->
-                    publishProgress(p, task)
+                    publishProgress(p, tasks.first())
                 }
                 result.onSuccess { r ->
                     results += r
@@ -721,7 +728,7 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                 }.onFailure { e ->
                     val expired = (e as? cn.campuslink.app.data.chaoxing.ChaoxingException)?.expired == true
                     if (expired) needLogin = true
-                    val msg = "「${task.title}」：${e.message ?: "生成失败"}"
+                    val msg = "「$courseName」：${e.message ?: "生成失败"}"
                     errors += msg
                     _state.update { s -> s.copy(generate = s.generate.copy(errors = errors.toList())) }
                 }
@@ -733,13 +740,13 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                         running = false,
                         finished = true,
                         stage = cn.campuslink.app.data.quiz.GenerateStage.DONE,
-                        message = "完成：成功 ${results.size} 个，失败 ${errors.size} 个",
+                        message = "完成：成功 ${results.size} 门课程，失败 ${errors.size} 门",
                         needLogin = needLogin,
                     ),
                 )
             }
             if (results.isNotEmpty()) {
-                toast("已生成 ${results.sumOf { it.inserted + it.updated }} 题（新增 ${results.sumOf { it.inserted }} · 更新 ${results.sumOf { it.updated }}）")
+                toast("已生成 ${results.size} 个课程题库（新增 ${results.sumOf { it.inserted }} 题 · 更新 ${results.sumOf { it.updated }} 题）")
                 refreshCounts(owner)
                 scheduleAutoSync()
             } else if (errors.isNotEmpty()) {
@@ -795,7 +802,8 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
     }
 
     /**
-     * 对学习通自动生成的题库执行「同步更新」：重新抓取来源页面并增量合并。
+     * 对学习通课程题库执行「同步更新」：向学习通检查该课程有没有新的作业/考试，
+     * 只抓新增的部分增量合并，已有题目不会重复添加。
      */
     fun regenerateBank(bank: QuizBank) {
         if (_state.value.generate.running) {
@@ -808,7 +816,7 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
                 generate = ChaoxingGenerateUiState(
                     running = true,
                     stage = cn.campuslink.app.data.quiz.GenerateStage.FETCH,
-                    message = "正在读取「${bank.name}」…",
+                    message = "正在检查「${bank.name}」有没有更新…",
                     taskIndex = 1,
                     taskTotal = 1,
                     taskTitle = bank.name,
@@ -830,18 +838,24 @@ class QuizViewModel(private val app: CampusLinkApp) : ViewModel() {
             }
             stopProgressFlush()
             result.onSuccess { r ->
+                val upToDate = r.taskCount == 0
+                val summary = if (upToDate) {
+                    "已是最新：没有新的作业 / 考试（共 ${r.total} 题）"
+                } else {
+                    "已同步：发现 ${r.taskCount} 个新任务 · 新增 ${r.inserted} 题 · 更新 ${r.updated} 题 · 共 ${r.total} 题"
+                }
                 _state.update { s ->
                     s.copy(
                         generate = s.generate.copy(
                             running = false,
                             finished = true,
                             stage = cn.campuslink.app.data.quiz.GenerateStage.DONE,
-                            message = "已同步：新增 ${r.inserted} · 更新 ${r.updated} · 未变 ${r.unchanged} · 移除 ${r.removed}",
+                            message = summary,
                             results = listOf(r),
                         ),
                     )
                 }
-                toast("已同步更新「${r.bankName}」：新增 ${r.inserted} 题，更新 ${r.updated} 题")
+                toast(if (upToDate) "「${r.bankName}」已是最新" else "已同步「${r.bankName}」：新增 ${r.inserted} 题，更新 ${r.updated} 题")
                 refreshCounts(owner)
                 scheduleAutoSync()
             }.onFailure { e ->
